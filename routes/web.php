@@ -10,14 +10,8 @@ use App\Models\AntennaPort;
 */
 
 Route::get('/', function () {
-    // Check if antenna ports are configured
     $hasConfig = AntennaPort::count() > 0;
-    
-    if (!$hasConfig) {
-        return redirect('/setup');
-    }
-    
-    return redirect('/dashboard');
+    return $hasConfig ? redirect('/dashboard') : redirect('/setup');
 });
 
 Route::get('/setup', function () {
@@ -25,12 +19,25 @@ Route::get('/setup', function () {
 });
 
 Route::get('/dashboard', function () {
-    // Check if antenna ports are configured
     $hasConfig = AntennaPort::count() > 0;
-    
-    if (!$hasConfig) {
-        return redirect('/setup');
-    }
-    
+    if (!$hasConfig) return redirect('/setup');
     return view('dashboard');
+});
+
+Route::get('/monitor/basic', function () {
+    $hasConfig = AntennaPort::count() > 0;
+    if (!$hasConfig) return redirect('/setup');
+    return view('basic-reading');
+});
+
+Route::get('/monitor/retail', function () {
+    $hasConfig = AntennaPort::count() > 0;
+    if (!$hasConfig) return redirect('/setup');
+    return view('retail-reading');
+});
+
+Route::get('/monitor/vehicle', function () {
+    $hasConfig = AntennaPort::count() > 0;
+    if (!$hasConfig) return redirect('/setup');
+    return view('vehicle-entry');
 });

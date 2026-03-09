@@ -1,7 +1,7 @@
 @extends('layouts.app')
 
-@section('title', 'RFID Monitor Dashboard')
+@section('title', 'RFID Monitor - Dashboard')
 
 @section('content')
-    <rfid-monitor></rfid-monitor>
+    <dashboard></dashboard>
 @endsection
