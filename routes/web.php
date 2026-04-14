@@ -30,6 +30,10 @@ Route::get('/monitor/basic', function () {
     return view('basic-reading');
 });
 
+Route::get('/monitor/retail/pos', function () {
+    return view('retail-pos');
+});
+
 Route::get('/monitor/retail', function () {
     $hasConfig = AntennaPort::count() > 0;
     if (!$hasConfig) return redirect('/setup');
@@ -41,3 +45,8 @@ Route::get('/monitor/vehicle', function () {
     if (!$hasConfig) return redirect('/setup');
     return view('vehicle-entry');
 });
+
+// Route::get('/monitor/retail/pos', function () {
+//     return view('retail-pos');
+// });
+ 

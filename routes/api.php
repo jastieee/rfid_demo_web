@@ -6,8 +6,11 @@ use App\Http\Controllers\RfidLogController;
 use App\Http\Controllers\AntennaPortController;
 use App\Http\Controllers\RetailItemController;
 use App\Http\Controllers\RetailScanController;
+use App\Http\Controllers\RetailCheckoutController;
+use App\Http\Controllers\PromoCodeController;
 use App\Http\Controllers\VehicleController;
 use App\Http\Controllers\VehicleLogController;
+use App\Http\Controllers\RetailTagController;
 
 Route::prefix('rfid')->group(function () {
     Route::post('/logs',    [RfidLogController::class, 'store']);
@@ -34,11 +37,40 @@ Route::prefix('retail/items')->group(function () {
     Route::delete('/{id}',    [RetailItemController::class, 'destroy']);
 });
 
-Route::prefix('retail/scans')->group(function () {
-    Route::get('/',        [RetailScanController::class, 'index']);
-    Route::post('/',       [RetailScanController::class, 'store']);
-    Route::post('/reset',  [RetailScanController::class, 'reset']);
-    Route::get('/summary', [RetailScanController::class, 'summary']);
+
+Route::prefix('retail')->group(function () {
+
+    // ── Items ─────────────────────────────────────────
+    Route::get('items',                 [RetailItemController::class, 'index']);
+    Route::post('items',                [RetailItemController::class, 'store']);
+    Route::get('items/categories',      [RetailItemController::class, 'categories']);
+    Route::get('items/{id}',            [RetailItemController::class, 'show']);
+    Route::put('items/{id}',            [RetailItemController::class, 'update']);
+    Route::delete('items/{id}',         [RetailItemController::class, 'destroy']);
+    Route::get('items/epc/{epc}',       [RetailItemController::class, 'findByEpc']);
+
+    // ── Tags (EPC registration) ────────────────────────
+    Route::get('tags',                  [RetailTagController::class, 'index']);
+    Route::post('tags',                 [RetailTagController::class, 'store']);
+    Route::delete('tags/{id}',          [RetailTagController::class, 'destroy']);
+
+    // ── Scans ──────────────────────────────────────────
+    Route::get('scans',                 [RetailScanController::class, 'index']);
+    Route::post('scans',                [RetailScanController::class, 'store']);
+    Route::post('scans/reset',          [RetailScanController::class, 'reset']);
+    Route::get('scans/summary',         [RetailScanController::class, 'summary']);
+
+    // ── Checkout & Transactions ────────────────────────
+    Route::post('checkout',             [RetailCheckoutController::class, 'checkout']);
+    Route::get('transactions',          [RetailCheckoutController::class, 'index']);
+    Route::get('transactions/{id}',     [RetailCheckoutController::class, 'show']);
+
+    // ── Promo Codes ────────────────────────────────────
+    Route::post('promo/validate',       [PromoCodeController::class, 'validate']);
+    Route::get('promo',                 [PromoCodeController::class, 'index']);
+    Route::post('promo',                [PromoCodeController::class, 'store']);
+    Route::patch('promo/{id}',          [PromoCodeController::class, 'update']);
+    Route::delete('promo/{id}',         [PromoCodeController::class, 'destroy']);
 });
 
 Route::prefix('vehicles')->group(function () {

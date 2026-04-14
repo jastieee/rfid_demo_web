@@ -114,6 +114,16 @@ export default {
                     tags: ["Real-Time", "Zones", "Tracking"],
                     route: "/monitor/location",
                 },
+                {
+                    id: "pos",
+                    title: "Retail POS",
+                    description:
+                        "Cashier station for RFID-powered checkout. Scan items, apply discounts, and process payments.",
+                    icon: "&#x26A1;",
+                    color: "green",
+                    tags: ["Checkout", "Payment", "Receipt"],
+                    route: "/monitor/retail/pos",
+                },
             ],
         };
     },

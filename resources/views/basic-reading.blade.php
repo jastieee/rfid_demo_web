@@ -3,5 +3,5 @@
 @section('title', 'Basic Reading — RFID Monitor')
 
 @section('content')
-    <basic-reading></basic-reading>
+<div id="basic-reading-mount"></div>
 @endsection

@@ -3,5 +3,5 @@
 @section('title', 'RFID Monitor - First Run Setup')
 
 @section('content')
-    <first-run-setup></first-run-setup>
+<div id="first-run-mount"></div>
 @endsection

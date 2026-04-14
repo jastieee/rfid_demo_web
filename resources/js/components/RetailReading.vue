@@ -2,10 +2,21 @@
     <div class="page-root">
         <div class="bg-grid"></div>
         <div class="page-wrap">
-            <!-- ── Top Bar ────────────────────────────────── -->
+            <!-- ── Top Bar ── -->
             <header class="top-bar">
                 <div class="top-bar__left">
                     <a href="/dashboard" class="back-btn">← Dashboard</a>
+                    <a
+                        href="/monitor/retail/pos"
+                        class="back-btn"
+                        style="
+                            background: #0f172a;
+                            color: #fff;
+                            border-color: #0f172a;
+                        "
+                    >
+                        ⚡ Open POS
+                    </a>
                     <div class="page-title-group">
                         <div class="title-icon">🛒</div>
                         <div>
@@ -32,7 +43,7 @@
                 </div>
             </header>
 
-            <!-- ── Tabs ───────────────────────────────────── -->
+            <!-- ── Tabs ── -->
             <div class="tabs">
                 <button
                     class="tab-btn"
@@ -47,40 +58,58 @@
                     :class="{ active: activeTab === 'scan' }"
                     @click="activeTab = 'scan'"
                 >
-                    📡 Scan Mode
+                    📥 Receive Items
                     <span
                         class="tab-count"
-                        :class="scans.length ? 'count-green' : ''"
-                        >{{ scans.length }}</span
+                        :class="registeredTags.length ? 'count-green' : ''"
                     >
+                        {{ registeredTags.length }}
+                    </span>
                 </button>
             </div>
 
-            <!-- ══════════════ TAB 1 — ITEM REGISTRY ══════════════ -->
+            <!-- ══ TAB 1 — ITEM REGISTRY ══ -->
             <div v-if="activeTab === 'items'">
+                <!-- Register / Edit Form -->
                 <div class="card mb-4">
                     <div class="card-header">
                         <h2 class="card-title">
-                            ➕ {{ editingItem ? "Edit Item" : "Add New Item" }}
+                            ➕ {{ editingItem ? "Edit Item" : "Register Item" }}
                         </h2>
+                        <span class="form-hint"
+                            >One SKU = one product. Assign EPC tags in the
+                            Receive Items tab.</span
+                        >
                     </div>
                     <div class="card-body">
                         <div class="form-grid">
                             <div class="form-group">
                                 <label class="form-label"
-                                    >EPC Tag
+                                    >SKU / Product Code
                                     <span class="required">*</span></label
                                 >
                                 <input
-                                    v-model="form.epc_tag"
+                                    v-model="form.sku"
                                     class="form-input"
-                                    placeholder="e.g. E20040..."
-                                    :class="{ error: formErrors.epc_tag }"
+                                    placeholder="e.g. NIKE-AM-10"
+                                    list="sku-list"
+                                    :class="{ error: formErrors.sku }"
                                 />
+                                <datalist id="sku-list">
+                                    <option
+                                        v-for="s in existingSkus"
+                                        :key="s"
+                                        :value="s"
+                                    />
+                                </datalist>
+                                <span class="form-hint-small">
+                                    {{ skuTagCount }} tag(s) registered with
+                                    this SKU
+                                </span>
                                 <span
-                                    v-if="formErrors.epc_tag"
+                                    v-if="formErrors.sku"
                                     class="form-error"
-                                    >{{ formErrors.epc_tag }}</span
+                                    >{{ formErrors.sku }}</span
                                 >
                             </div>
                             <div class="form-group">
@@ -98,23 +127,6 @@
                                     v-if="formErrors.item_name"
                                     class="form-error"
                                     >{{ formErrors.item_name }}</span
-                                >
-                            </div>
-                            <div class="form-group">
-                                <label class="form-label"
-                                    >SKU / Item Code
-                                    <span class="required">*</span></label
-                                >
-                                <input
-                                    v-model="form.sku"
-                                    class="form-input"
-                                    placeholder="e.g. NIKE-AM-10"
-                                    :class="{ error: formErrors.sku }"
-                                />
-                                <span
-                                    v-if="formErrors.sku"
-                                    class="form-error"
-                                    >{{ formErrors.sku }}</span
                                 >
                             </div>
                             <div class="form-group">
@@ -163,13 +175,14 @@
                                         ? "Saving…"
                                         : editingItem
                                           ? "💾 Update Item"
-                                          : "➕ Add Item"
+                                          : "➕ Register Item"
                                 }}
                             </button>
                         </div>
                     </div>
                 </div>
 
+                <!-- Items Table -->
                 <div class="card">
                     <div class="card-header flex-between">
                         <h2 class="card-title">📋 Registered Items</h2>
@@ -177,7 +190,7 @@
                             <input
                                 v-model="search"
                                 class="search-input"
-                                placeholder="Search by name, SKU, EPC, category…"
+                                placeholder="Search by name, SKU, category…"
                             />
                         </div>
                     </div>
@@ -185,11 +198,11 @@
                         <table class="data-table">
                             <thead>
                                 <tr>
-                                    <th>EPC Tag</th>
                                     <th>Item Name</th>
                                     <th>SKU</th>
                                     <th>Category</th>
                                     <th>Price</th>
+                                    <th>Tags Registered</th>
                                     <th>Actions</th>
                                 </tr>
                             </thead>
@@ -210,11 +223,6 @@
                                     :key="item.id"
                                     class="data-row"
                                 >
-                                    <td>
-                                        <code class="epc-code">{{
-                                            item.epc_tag
-                                        }}</code>
-                                    </td>
                                     <td class="item-name">
                                         {{ item.item_name }}
                                     </td>
@@ -231,6 +239,14 @@
                                                   Number(item.price).toFixed(2)
                                                 : "—"
                                         }}
+                                    </td>
+                                    <td>
+                                        <span class="tag-count-badge"
+                                            >{{
+                                                skuCounts[item.sku] || 0
+                                            }}
+                                            tag(s)</span
+                                        >
                                     </td>
                                     <td>
                                         <div class="row-actions">
@@ -255,147 +271,161 @@
                 </div>
             </div>
 
-            <!-- ══════════════ TAB 2 — SCAN MODE ══════════════ -->
-            <div v-if="activeTab === 'scan'" class="scan-layout">
-                <div class="scan-left">
-                    <div
-                        class="last-scan-card"
-                        :class="{ 'last-scan-card--active': lastScan }"
-                    >
-                        <div v-if="!lastScan" class="last-scan-empty">
-                            <div class="scanner-anim">
+            <!-- ══ TAB 2 — RECEIVE ITEMS (EPC Registration) ══ -->
+            <div v-if="activeTab === 'scan'">
+                <div class="card mb-4">
+                    <div class="card-header">
+                        <h2 class="card-title">📡 EPC Tag Registration</h2>
+                        <span class="form-hint"
+                            >Select a SKU then scan physical tags to register
+                            them</span
+                        >
+                    </div>
+                    <div class="card-body">
+                        <!-- SKU Selector -->
+                        <div class="form-group mb-3">
+                            <label class="form-label"
+                                >Select SKU to assign tags to
+                                <span class="required">*</span></label
+                            >
+                            <select v-model="selectedItemId" class="form-input">
+                                <option value="">
+                                    — Choose a registered item —
+                                </option>
+                                <option
+                                    v-for="item in items"
+                                    :key="item.id"
+                                    :value="item.id"
+                                >
+                                    {{ item.sku }} — {{ item.item_name }} ({{
+                                        item.price
+                                            ? "₱" +
+                                              Number(item.price).toFixed(2)
+                                            : "no price"
+                                    }})
+                                </option>
+                            </select>
+                        </div>
+
+                        <!-- Scanner Status -->
+                        <div
+                            class="scan-status-bar"
+                            :class="
+                                selectedItemId ? 'status-ready' : 'status-idle'
+                            "
+                        >
+                            <div class="scanner-anim" v-if="selectedItemId">
                                 <span class="scanner-ring"></span>
                                 <span class="scanner-ring r2"></span>
                                 <span class="scanner-dot">📡</span>
                             </div>
-                            <p>Scanner is listening…</p>
-                            <p class="scan-hint">
-                                Point your RFID reader at a tag
-                            </p>
-                        </div>
-                        <div v-else class="last-scan-hit">
-                            <div class="hit-check">✓</div>
-                            <div class="hit-name">
-                                {{ lastScan.item.item_name }}
-                            </div>
-                            <div class="hit-sku">{{ lastScan.item.sku }}</div>
-                            <div class="hit-price" v-if="lastScan.item.price">
-                                ₱{{ Number(lastScan.item.price).toFixed(2) }}
-                            </div>
-                            <div class="hit-time">{{ lastScan.readAt }}</div>
-                        </div>
-                    </div>
-
-                    <div class="session-card">
-                        <div class="session-row">
-                            <span class="session-label">SESSION</span>
-                            <code class="session-id"
-                                >{{ sessionId.slice(0, 16) }}…</code
+                            <span v-if="!selectedItemId"
+                                >⬆ Select a SKU above to start scanning</span
+                            >
+                            <span v-else
+                                >Scanner is listening — present tags to register
+                                them</span
                             >
                         </div>
-                        <div class="session-row">
-                            <span class="session-label">ITEMS SCANNED</span>
-                            <strong class="session-val">{{
-                                scans.length
-                            }}</strong>
+
+                        <!-- Pending Tags List -->
+                        <div v-if="pendingTags.length" class="pending-wrap">
+                            <div class="pending-header">
+                                <span class="pending-title"
+                                    >📋 Pending —
+                                    {{ pendingTags.length }} tag(s) to
+                                    save</span
+                                >
+                                <button
+                                    class="btn-clear-pending"
+                                    @click="clearPending"
+                                >
+                                    ✕ Clear
+                                </button>
+                            </div>
+                            <div class="pending-list">
+                                <div
+                                    v-for="tag in pendingTags"
+                                    :key="tag.epc_tag"
+                                    class="pending-row"
+                                >
+                                    <code class="epc-code">{{
+                                        tag.epc_tag
+                                    }}</code>
+                                    <span class="pending-time">{{
+                                        tag.scanned_at
+                                    }}</span>
+                                </div>
+                            </div>
+                            <div class="pending-actions">
+                                <button
+                                    class="btn-save-tags"
+                                    :disabled="savingTags"
+                                    @click="savePendingTags"
+                                >
+                                    {{
+                                        savingTags
+                                            ? "Saving…"
+                                            : "💾 Save " +
+                                              pendingTags.length +
+                                              " Tag(s)"
+                                    }}
+                                </button>
+                            </div>
                         </div>
-                        <div class="session-row">
-                            <span class="session-label">STATUS</span>
-                            <span class="session-live">
-                                <span
-                                    class="stat-dot"
-                                    :class="wsConnected ? '' : 'dot-red'"
-                                ></span>
-                                {{ wsConnected ? "WS LIVE" : "DISCONNECTED" }}
-                            </span>
-                        </div>
-                        <button @click="resetSession" class="btn-reset w-full">
-                            🔄 Reset Session
-                        </button>
                     </div>
                 </div>
 
-                <div class="receipt-wrap">
-                    <div class="receipt">
-                        <div class="receipt-header">
-                            <div class="receipt-logo">🛒</div>
-                            <div class="receipt-store">RFID RETAIL SCANNER</div>
-                            <div class="receipt-sub">Session Receipt</div>
-                            <div class="receipt-date">
-                                {{ localDate }} · {{ localTime }}
-                            </div>
-                            <div class="receipt-divider">
-                                - - - - - - - - - - - - - - - - - -
-                            </div>
-                            <div class="receipt-col-heads">
-                                <span>ITEM</span><span>QTY</span
-                                ><span>PRICE</span>
-                            </div>
-                            <div class="receipt-divider">
-                                - - - - - - - - - - - - - - - - - -
-                            </div>
-                        </div>
-                        <div v-if="scans.length === 0" class="receipt-empty">
-                            No items scanned yet…
-                        </div>
-                        <div
-                            v-for="(scan, i) in scans"
-                            :key="scan.uid"
-                            class="receipt-line"
-                            :class="{ 'receipt-line--new': scan.isNew }"
+                <!-- Registered Tags Table for selected SKU -->
+                <div class="card" v-if="selectedItemId">
+                    <div class="card-header flex-between">
+                        <h2 class="card-title">
+                            🏷 Tags registered to:
+                            <span class="sku-badge">{{
+                                selectedItemLabel
+                            }}</span>
+                        </h2>
+                        <span class="form-hint"
+                            >{{ registeredTags.length }} tag(s)</span
                         >
-                            <div class="receipt-line__main">
-                                <span class="receipt-line__num"
-                                    >{{ scans.length - i }}.</span
+                    </div>
+                    <div class="table-wrap">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>EPC Tag</th>
+                                    <th>Registered At</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr v-if="registeredTags.length === 0">
+                                    <td colspan="3" class="empty-cell">
+                                        No tags registered yet for this SKU.
+                                    </td>
+                                </tr>
+                                <tr
+                                    v-for="tag in registeredTags"
+                                    :key="tag.id"
+                                    class="data-row"
                                 >
-                                <span class="receipt-line__name">{{
-                                    scan.item.item_name
-                                }}</span>
-                                <span class="receipt-line__qty">1</span>
-                                <span class="receipt-line__price">{{
-                                    scan.item.price
-                                        ? "₱" +
-                                          Number(scan.item.price).toFixed(2)
-                                        : "—"
-                                }}</span>
-                            </div>
-                            <div class="receipt-line__meta">
-                                SKU: {{ scan.item.sku }}
-                                <span v-if="scan.item.category">
-                                    · {{ scan.item.category }}</span
-                                >
-                                <span class="receipt-line__time">
-                                    · {{ scan.readAt }}</span
-                                >
-                            </div>
-                        </div>
-                        <div v-if="scans.length > 0" class="receipt-footer">
-                            <div class="receipt-divider">
-                                - - - - - - - - - - - - - - - - - -
-                            </div>
-                            <div class="receipt-total-row">
-                                <span>ITEMS</span
-                                ><span>{{ scans.length }}</span>
-                            </div>
-                            <div class="receipt-total-row">
-                                <span>SUBTOTAL</span
-                                ><span>₱{{ subtotal.toFixed(2) }}</span>
-                            </div>
-                            <div class="receipt-divider">
-                                = = = = = = = = = = = = = = = = = =
-                            </div>
-                            <div class="receipt-grand-total">
-                                <span>TOTAL</span
-                                ><span>₱{{ subtotal.toFixed(2) }}</span>
-                            </div>
-                            <div class="receipt-divider">
-                                - - - - - - - - - - - - - - - - - -
-                            </div>
-                            <div class="receipt-thank">*** THANK YOU ***</div>
-                            <div class="receipt-note">
-                                Each EPC tag counted once per session
-                            </div>
-                        </div>
+                                    <td>
+                                        <code class="epc-code">{{
+                                            tag.epc_tag
+                                        }}</code>
+                                    </td>
+                                    <td>{{ tag.received_at ?? "—" }}</td>
+                                    <td>
+                                        <button
+                                            @click="deleteTag(tag.id)"
+                                            class="btn-delete"
+                                        >
+                                            🗑
+                                        </button>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
                     </div>
                 </div>
             </div>
@@ -439,7 +469,6 @@ export default {
             categories: [],
             search: "",
             form: {
-                epc_tag: "",
                 item_name: "",
                 sku: "",
                 category: "",
@@ -448,11 +477,20 @@ export default {
             formErrors: {},
             editingItem: null,
             saving: false,
-
+            // existing data stays, add:
+            existingSkus: [],
             scans: [],
             scannedEpcs: new Set(), // per-session dedup
             sessionId: generateSessionId(),
             lastScan: null,
+            selectedItemId: "",
+            registeredTags: [],
+            lastTagResult: null,
+            lastTagKey: 0,
+            scannedThisSession: new Set(), // prevent double-fire per WS burst
+            skuCountMap: {}, // ← ADD THIS
+            pendingTags: [], // scanned but not yet saved
+            savingTags: false, // loading state for save button
 
             wsConnected: false,
             ws: null,
@@ -472,7 +510,6 @@ export default {
                 (i) =>
                     i.item_name.toLowerCase().includes(q) ||
                     i.sku.toLowerCase().includes(q) ||
-                    i.epc_tag.toLowerCase().includes(q) ||
                     (i.category || "").toLowerCase().includes(q),
             );
         },
@@ -482,6 +519,39 @@ export default {
                     sum + (s.item?.price ? parseFloat(s.item.price) : 0),
                 0,
             );
+        },
+        skuCounts() {
+            return this.skuCountMap;
+        },
+        existingSkus() {
+            return [...new Set(this.items.map((i) => i.sku))];
+        },
+        skuTagCount() {
+            if (!this.form.sku) return 0;
+            return this.skuCountMap[this.form.sku] || 0;
+        },
+        autofillFromSku() {
+            // When user picks an existing SKU, autofill item_name, category, price
+            const match = this.items.find((i) => i.sku === this.form.sku);
+            if (match && !this.editingItem) {
+                this.form.item_name = match.item_name;
+                this.form.category = match.category || "";
+                this.form.price = match.price || "";
+            }
+        },
+
+        selectedItemLabel() {
+            const item = this.items.find((i) => i.id == this.selectedItemId);
+            return item ? `${item.sku} — ${item.item_name}` : "";
+        },
+    },
+
+    watch: {
+        selectedItemId(val) {
+            if (val) this.loadRegisteredTags();
+            else this.registeredTags = [];
+            this.scannedThisSession.clear();
+            this.lastTagResult = null;
         },
     },
 
@@ -573,57 +643,81 @@ export default {
         },
 
         handleTags(tags) {
-            // Build EPC → item lookup from current items list
-            const itemMap = {};
-            this.items.forEach((i) => {
-                itemMap[i.epc_tag] = i;
-            });
+            if (this.activeTab === "items") return;
+            if (this.activeTab === "scan") {
+                if (!this.selectedItemId) return;
 
-            tags.forEach((tag) => {
-                const epc = tag.idHex;
+                tags.forEach(async (tag) => {
+                    const epc = tag.idHex.trim().toLowerCase();
 
-                // Already scanned this EPC this session — skip
-                if (this.scannedEpcs.has(epc)) return;
+                    // Silently ignore if already in pending list
+                    if (this.scannedThisSession.has(epc)) return;
 
-                const matchedItem = itemMap[epc];
-                if (!matchedItem) return; // not a registered retail item
+                    // Silently ignore if already registered globally
+                    const alreadyRegistered = this.registeredTags.some(
+                        (t) => t.epc_tag === epc,
+                    );
+                    if (alreadyRegistered) return;
 
-                this.scannedEpcs.add(epc);
+                    // Silently ignore if already in pending
+                    const alreadyPending = this.pendingTags.some(
+                        (t) => t.epc_tag === epc,
+                    );
+                    if (alreadyPending) return;
 
-                const readAt = this.nowStamp();
-                const scanRow = {
-                    uid: `${epc}-${Date.now()}`,
-                    epc_tag: epc,
-                    matched: true,
-                    item: matchedItem,
-                    antenna_no: tag.antenna_no ?? tag.antenna ?? null,
-                    readAt,
-                    isNew: true,
-                };
+                    this.scannedThisSession.add(epc);
 
-                this.scans.unshift(scanRow);
-                this.lastScan = scanRow;
-                playBeep("match");
-
-                // Save to DB
-                axios
-                    .post("/api/retail/scans", {
-                        session_id: this.sessionId,
+                    // Add to pending list
+                    this.pendingTags.push({
                         epc_tag: epc,
-                        antenna_no: scanRow.antenna_no,
-                    })
-                    .catch((e) => console.warn("Scan save error:", e));
+                        scanned_at: this.nowStamp(),
+                    });
+                });
+            }
+        },
 
-                setTimeout(() => {
-                    scanRow.isNew = false;
-                }, 1200);
-            });
+        async savePendingTags() {
+            if (!this.pendingTags.length || this.savingTags) return;
+            this.savingTags = true;
+            try {
+                await Promise.all(
+                    this.pendingTags.map((tag) =>
+                        axios.post("/api/retail/tags", {
+                            epc_tag: tag.epc_tag,
+                            item_id: this.selectedItemId,
+                        }),
+                    ),
+                );
+                this.pendingTags = [];
+                this.scannedThisSession.clear();
+                await this.loadRegisteredTags();
+                await this.loadItems(); // refresh skuCountMap
+            } catch (e) {
+                console.error(e);
+            } finally {
+                this.savingTags = false;
+            }
+        },
+
+        clearPending() {
+            this.pendingTags = [];
+            this.scannedThisSession.clear();
         },
 
         async loadItems() {
             try {
-                const res = await axios.get("/api/retail/items");
-                this.items = res.data;
+                const [itemsRes, tagsRes] = await Promise.all([
+                    axios.get("/api/retail/items"),
+                    axios.get("/api/retail/tags"),
+                ]);
+                this.items = itemsRes.data;
+
+                // Build SKU count map from all tags
+                const counts = {};
+                tagsRes.data.forEach((tag) => {
+                    counts[tag.sku] = (counts[tag.sku] || 0) + 1;
+                });
+                this.skuCountMap = counts;
             } catch (e) {
                 console.error(e);
             }
@@ -667,7 +761,6 @@ export default {
         editItem(item) {
             this.editingItem = item;
             this.form = {
-                epc_tag: item.epc_tag,
                 item_name: item.item_name,
                 sku: item.sku,
                 category: item.category || "",
@@ -675,14 +768,10 @@ export default {
             };
             window.scrollTo({ top: 0, behavior: "smooth" });
         },
-        cancelEdit() {
-            this.editingItem = null;
-            this.resetForm();
-        },
+
         resetForm() {
             this.editingItem = null;
             this.form = {
-                epc_tag: "",
                 item_name: "",
                 sku: "",
                 category: "",
@@ -690,6 +779,12 @@ export default {
             };
             this.formErrors = {};
         },
+
+        cancelEdit() {
+            this.editingItem = null;
+            this.resetForm();
+        },
+
         async deleteItem(id) {
             if (!confirm("Delete this item?")) return;
             try {
@@ -719,6 +814,31 @@ export default {
                 console.error(e);
             }
         },
+
+        // ── ADD THESE AT THE END ──
+        async loadRegisteredTags() {
+            if (!this.selectedItemId) return;
+            try {
+                const { data } = await axios.get(
+                    `/api/retail/tags?item_id=${this.selectedItemId}`,
+                );
+                this.registeredTags = data;
+            } catch (e) {
+                console.error(e);
+            }
+        },
+
+        async deleteTag(id) {
+            if (!confirm("Delete this EPC tag registration?")) return;
+            try {
+                await axios.delete(`/api/retail/tags/${id}`);
+                await this.loadRegisteredTags();
+            } catch (e) {
+                const msg =
+                    e.response?.data?.message ?? "Cannot delete this tag.";
+                alert("❌ " + msg);
+            }
+        },
     },
 };
 </script>
@@ -726,6 +846,25 @@ export default {
 <style scoped>
 @import url("https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Syne:wght@700;800&family=Inter:wght@400;500;600&display=swap");
 
+.form-hint {
+    font-size: 0.72rem;
+    color: #94a3b8;
+    margin-left: auto;
+}
+.form-hint-small {
+    font-size: 0.68rem;
+    color: #64748b;
+    margin-top: 2px;
+}
+.tag-count-badge {
+    background: #eff6ff;
+    color: #1d4ed8;
+    border: 1px solid #bfdbfe;
+    font-family: "DM Mono", monospace;
+    font-size: 0.68rem;
+    padding: 2px 8px;
+    border-radius: 100px;
+}
 .page-root {
     min-height: 100vh;
     background: #f0f6ff;
@@ -1564,5 +1703,186 @@ export default {
     .form-grid {
         grid-template-columns: 1fr;
     }
+}
+/* Tag Registration */
+.mb-3 {
+    margin-bottom: 14px;
+}
+
+.scan-status-bar {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 14px 18px;
+    border-radius: 12px;
+    font-size: 0.85rem;
+    font-weight: 500;
+    margin-bottom: 14px;
+}
+.status-idle {
+    background: #f8fafc;
+    border: 1.5px dashed #e2eaf5;
+    color: #94a3b8;
+}
+.status-ready {
+    background: #f0fdf4;
+    border: 1.5px solid #86efac;
+    color: #16a34a;
+}
+
+.last-tag-flash {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 12px 18px;
+    border-radius: 12px;
+    margin-top: 8px;
+}
+.flash-ok {
+    background: #f0fdf4;
+    border: 1px solid #86efac;
+}
+.flash-duplicate {
+    background: #fefce8;
+    border: 1px solid #fde68a;
+}
+.flash-sold {
+    background: #fef2f2;
+    border: 1px solid #fecaca;
+}
+
+.flash-icon {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 700;
+    font-size: 1rem;
+    flex-shrink: 0;
+}
+.flash-ok .flash-icon {
+    background: #dcfce7;
+    color: #16a34a;
+}
+.flash-duplicate .flash-icon {
+    background: #fef9c3;
+    color: #ca8a04;
+}
+.flash-sold .flash-icon {
+    background: #fee2e2;
+    color: #dc2626;
+}
+
+.flash-body {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.flash-epc {
+    font-family: "DM Mono", monospace;
+    font-size: 0.78rem;
+    color: #0f172a;
+}
+.flash-msg {
+    font-size: 0.75rem;
+    color: #64748b;
+}
+
+.scan-flash-enter-active {
+    animation: flashIn 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.scan-flash-leave-active {
+    transition: opacity 0.3s;
+}
+.scan-flash-leave-to {
+    opacity: 0;
+}
+@keyframes flashIn {
+    from {
+        transform: translateY(-6px);
+        opacity: 0;
+    }
+    to {
+        transform: translateY(0);
+        opacity: 1;
+    }
+}
+
+.pending-wrap {
+    margin-top: 14px;
+    border: 1.5px solid #e2eaf5;
+    border-radius: 14px;
+    overflow: hidden;
+}
+.pending-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 18px;
+    background: #fafbff;
+    border-bottom: 1px solid #f1f5f9;
+}
+.pending-title {
+    font-family: "DM Mono", monospace;
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: #0f172a;
+}
+.btn-clear-pending {
+    background: #fee2e2;
+    border: 1px solid #fecaca;
+    color: #dc2626;
+    padding: 4px 10px;
+    border-radius: 6px;
+    font-size: 0.72rem;
+    cursor: pointer;
+}
+.pending-list {
+    max-height: 240px;
+    overflow-y: auto;
+    padding: 8px 0;
+}
+.pending-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 18px;
+    border-bottom: 1px solid #f8faff;
+    gap: 12px;
+}
+.pending-row:last-child {
+    border-bottom: none;
+}
+.pending-time {
+    font-family: "DM Mono", monospace;
+    font-size: 0.65rem;
+    color: #94a3b8;
+    flex-shrink: 0;
+}
+.pending-actions {
+    padding: 14px 18px;
+    border-top: 1px solid #f1f5f9;
+    display: flex;
+    justify-content: flex-end;
+}
+.btn-save-tags {
+    background: #0f172a;
+    color: #fff;
+    border: none;
+    padding: 10px 24px;
+    border-radius: 10px;
+    font-size: 0.875rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s;
+}
+.btn-save-tags:hover:not(:disabled) {
+    background: #1e293b;
+}
+.btn-save-tags:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
 }
 </style>

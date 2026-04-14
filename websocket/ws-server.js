@@ -134,17 +134,22 @@ const httpServer = http.createServer((req, res) => {
                     `[HTTP] Received ${tags.length} tag(s) from Laravel`,
                 );
 
-                // 1. Basic — broadcast all tags as-is
-                broadcast("basic", { type: "tags", tags });
-
-                // 2. Retail — broadcast all tags (Vue matches against item registry)
-                broadcast("retail", { type: "tags", tags });
-
-                // 3. Vehicle — call Laravel to process each tag, then broadcast result
-                for (const tag of tags) {
-                    processVehicleTag(tag);
+                // 1. Basic — only if someone is on the Basic Reading page
+                if (channels.basic.size > 0) {
+                    broadcast("basic", { type: "tags", tags });
                 }
 
+                // 2. Retail — only if someone is on the POS page
+                if (channels.retail.size > 0) {
+                    broadcast("retail", { type: "tags", tags });
+                }
+
+                // 3. Vehicle — only if someone is on the Vehicle page
+                if (channels.vehicle.size > 0) {
+                    for (const tag of tags) {
+                        processVehicleTag(tag);
+                    }
+                }
                 res.writeHead(200, { "Content-Type": "application/json" });
                 res.end(
                     JSON.stringify({ status: "ok", received: tags.length }),

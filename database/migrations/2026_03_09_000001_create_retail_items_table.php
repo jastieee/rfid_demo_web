@@ -10,9 +10,9 @@ return new class extends Migration
     {
         Schema::create('retail_items', function (Blueprint $table) {
             $table->id();
-            $table->string('epc_tag', 100)->unique();   // unique per physical item
+            // $table->string('epc_tag', 100)->unique();   // unique per physical item
             $table->string('item_name', 150);
-            $table->string('sku', 100);                 // NOT unique — many items share same SKU
+            $table->string('sku', 100)->unique();                 // NOT unique — many items share same SKU
             $table->string('category', 100)->nullable();
             $table->decimal('price', 10, 2)->nullable();
             $table->timestamps();

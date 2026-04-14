@@ -3,5 +3,5 @@
 @section('title', 'RFID Monitor - Dashboard')
 
 @section('content')
-    <dashboard></dashboard>
+  <div id="dashboard-mount"></div>  ← CORRECT
 @endsection

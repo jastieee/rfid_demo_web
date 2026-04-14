@@ -10,7 +10,6 @@ class RetailItem extends Model
     use HasFactory;
 
     protected $fillable = [
-        'epc_tag',
         'item_name',
         'sku',
         'category',
@@ -21,25 +20,25 @@ class RetailItem extends Model
         'price' => 'decimal:2',
     ];
 
-    /**
-     * Scans that matched this item
-     */
     public function scans()
     {
         return $this->hasMany(RetailScan::class);
     }
 
-    /**
-     * Find item by EPC tag
-     */
-    public static function findByEpc(string $epc): ?self
+    public function tags()
     {
-        return self::where('epc_tag', $epc)->first();
+        return $this->hasMany(RetailTag::class, 'retail_item_id');
     }
 
     /**
-     * Get all unique categories
+     * Find item by EPC — now looks in retail_tags
      */
+    public static function findByEpc(string $epc): ?self
+    {
+        $tag = RetailTag::where('epc_tag', strtolower(trim($epc)))->first();
+        return $tag ? self::find($tag->retail_item_id) : null;
+    }
+
     public static function getCategories(): array
     {
         return self::whereNotNull('category')

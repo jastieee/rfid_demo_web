@@ -8,20 +8,20 @@ use Illuminate\Support\Facades\Validator;
 
 class RetailItemController extends Controller
 {
-    /** List all items */
+    /** List all items — simple, no JOIN */
     public function index()
     {
-        $items = RetailItem::orderBy('sku')->orderBy('item_name')->get();
-        return response()->json($items);
+        return response()->json(
+            RetailItem::orderBy('created_at', 'desc')->get()
+        );
     }
 
-    /** Store a new item */
+    /** Store a new SKU item */
     public function store(Request $request)
     {
         $validator = Validator::make($request->all(), [
-            'epc_tag'   => 'required|string|max:100|unique:retail_items,epc_tag',
             'item_name' => 'required|string|max:150',
-            'sku'       => 'required|string|max:100',
+            'sku'       => 'required|string|max:100|unique:retail_items,sku',
             'category'  => 'nullable|string|max:100',
             'price'     => 'nullable|numeric|min:0',
         ]);
@@ -34,21 +34,19 @@ class RetailItemController extends Controller
         }
 
         $item = RetailItem::create($request->only([
-            'epc_tag', 'item_name', 'sku', 'category', 'price',
+            'item_name', 'sku', 'category', 'price',
         ]));
 
         return response()->json([
-            'status'  => 'created',
-            'message' => 'Item registered successfully',
-            'data'    => $item,
+            'status' => 'created',
+            'data'   => $item,
         ], 201);
     }
 
     /** Show one item */
     public function show($id)
     {
-        $item = RetailItem::findOrFail($id);
-        return response()->json($item);
+        return response()->json(RetailItem::findOrFail($id));
     }
 
     /** Update an item */
@@ -57,9 +55,8 @@ class RetailItemController extends Controller
         $item = RetailItem::findOrFail($id);
 
         $validator = Validator::make($request->all(), [
-            'epc_tag'   => 'sometimes|string|max:100|unique:retail_items,epc_tag,' . $id,
             'item_name' => 'sometimes|string|max:150',
-            'sku'       => 'sometimes|string|max:100',
+            'sku'       => 'sometimes|string|max:100|unique:retail_items,sku,' . $id,
             'category'  => 'nullable|string|max:100',
             'price'     => 'nullable|numeric|min:0',
         ]);
@@ -72,35 +69,29 @@ class RetailItemController extends Controller
         }
 
         $item->update($request->only([
-            'epc_tag', 'item_name', 'sku', 'category', 'price',
+            'item_name', 'sku', 'category', 'price',
         ]));
 
         return response()->json([
-            'status'  => 'updated',
-            'message' => 'Item updated successfully',
-            'data'    => $item,
+            'status' => 'updated',
+            'data'   => $item,
         ]);
     }
 
     /** Delete an item */
     public function destroy($id)
     {
-        $item = RetailItem::findOrFail($id);
-        $item->delete();
-
-        return response()->json([
-            'status'  => 'deleted',
-            'message' => 'Item deleted successfully',
-        ]);
+        RetailItem::findOrFail($id)->delete();
+        return response()->json(['status' => 'deleted']);
     }
 
-    /** Get all unique categories for dropdown */
+    /** Get all unique categories */
     public function categories()
     {
         return response()->json(RetailItem::getCategories());
     }
 
-    /** Lookup item by EPC — used by scanner */
+    /** Lookup by EPC — now goes through retail_tags */
     public function findByEpc($epc)
     {
         $item = RetailItem::findByEpc($epc);
