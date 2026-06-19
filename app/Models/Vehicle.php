@@ -18,6 +18,25 @@ class Vehicle extends Model
 
     public static $types = ['Car', 'Truck', 'Motorcycle', 'Van', 'Bus', 'Other'];
 
+    /**
+     * Normalize EPC to a canonical form: trim whitespace + uppercase.
+     * Used on both write (mutator) and read (findByEpc) so matching is
+     * case-insensitive — an uppercase-imported tag still matches a
+     * lowercase scan and vice versa, as long as the hex characters are equal.
+     */
+    public static function normalizeEpc(?string $epc): string
+    {
+        return strtoupper(trim((string) $epc));
+    }
+
+    /**
+     * Mutator: always store epc_tag uppercased + trimmed.
+     */
+    public function setEpcTagAttribute($value): void
+    {
+        $this->attributes['epc_tag'] = self::normalizeEpc($value);
+    }
+
     public function logs()
     {
         return $this->hasMany(VehicleLog::class);
@@ -32,11 +51,13 @@ class Vehicle extends Model
     }
 
     /**
-     * Find vehicle by EPC
+     * Find vehicle by EPC — case-insensitive.
+     * Normalizes the incoming EPC and compares against the stored
+     * (already-uppercased) value.
      */
     public static function findByEpc(string $epc): ?self
     {
-        return self::where('epc_tag', $epc)->first();
+        return self::where('epc_tag', self::normalizeEpc($epc))->first();
     }
 
     /**

@@ -65,64 +65,34 @@ export default {
         return {
             modes: [
                 {
+                    id: "retail",
+                    title: "Retail",
+                    description:
+                        "Manage your retail operations from inventory to checkout.",
+                    icon: "&#x1F6D2;",
+                    color: "blue",
+                    tags: ["Inventory", "POS", "Returns"],
+                    route: "/retail",
+                },
+                {
                     id: "basic",
                     title: "Basic Reading",
                     description:
-                        "Raw RFID tag scan log. View all incoming tag reads with antenna info and timestamps in real time.",
+                        "Raw RFID tag scan log with live feed and antenna info.",
                     icon: "&#x1F4E1;",
-                    color: "blue",
+                    color: "purple",
                     tags: ["All Tags", "Live Feed", "Raw Data"],
                     route: "/monitor/basic",
                 },
                 {
-                    id: "retail",
-                    title: "Retail Reading",
-                    description:
-                        "Track inventory and product movement across retail zones. Ideal for stock monitoring and shelf management.",
-                    icon: "&#x1F6D2;",
-                    color: "purple",
-                    tags: ["Inventory", "Products", "Zones"],
-                    route: "/monitor/retail",
-                },
-                {
-                    id: "vehicle",
-                    title: "Vehicle Entry",
-                    description:
-                        "Monitor vehicle access and gate control. Log entry and exit events for parking or fleet management.",
-                    icon: "&#x1F697;",
-                    color: "amber",
-                    tags: ["Entry", "Exit", "Gate Control"],
-                    route: "/monitor/vehicle",
-                },
-                {
                     id: "attendance",
-                    title: "Person Attendance",
+                    title: "Attendance",
                     description:
-                        "Record and manage attendance of individuals. Track check-in and check-out times automatically.",
+                        "People and vehicle RFID IN/OUT attendance monitoring.",
                     icon: "&#x1F465;",
-                    color: "green",
-                    tags: ["Check-In", "Check-Out", "Records"],
-                    route: "/monitor/attendance",
-                },
-                {
-                    id: "location",
-                    title: "Person Location",
-                    description:
-                        "Real-time positioning of tagged individuals across zones. Know where each person is at any moment.",
-                    icon: "&#x1F4CD;",
-                    color: "red",
-                    tags: ["Real-Time", "Zones", "Tracking"],
-                    route: "/monitor/location",
-                },
-                {
-                    id: "pos",
-                    title: "Retail POS",
-                    description:
-                        "Cashier station for RFID-powered checkout. Scan items, apply discounts, and process payments.",
-                    icon: "&#x26A1;",
-                    color: "green",
-                    tags: ["Checkout", "Payment", "Receipt"],
-                    route: "/monitor/retail/pos",
+                    color: "amber",
+                    tags: ["People", "Vehicles", "IN/OUT"],
+                    route: "/attendance",
                 },
             ],
         };
@@ -296,13 +266,6 @@ export default {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
     gap: 22px;
-}
-
-.modes-grid > *:nth-child(4) {
-    grid-column: 1 / 2;
-}
-.modes-grid > *:nth-child(5) {
-    grid-column: 2 / 3;
 }
 
 /* ── Mode Card Base ──────────────────────────────────── */

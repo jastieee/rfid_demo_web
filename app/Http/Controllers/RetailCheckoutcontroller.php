@@ -134,4 +134,19 @@ class RetailCheckoutController extends Controller
                                  ->format('M d, Y h:i A'),
         ]);
     }
+
+    public function tagsBySku(Request $request)
+    {
+        $sku = $request->query('sku');
+
+        $query = RetailTransactionItem::select(
+            'epc_tag', 'item_name', 'sku', 'price'
+        );
+
+        if (!empty($sku)) {
+            $query->where('sku', $sku);
+        }
+
+        return response()->json($query->get());
+    }
 }

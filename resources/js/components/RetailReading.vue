@@ -6,17 +6,6 @@
             <header class="top-bar">
                 <div class="top-bar__left">
                     <a href="/dashboard" class="back-btn">← Dashboard</a>
-                    <a
-                        href="/monitor/retail/pos"
-                        class="back-btn"
-                        style="
-                            background: #0f172a;
-                            color: #fff;
-                            border-color: #0f172a;
-                        "
-                    >
-                        ⚡ Open POS
-                    </a>
                     <div class="page-title-group">
                         <div class="title-icon">🛒</div>
                         <div>

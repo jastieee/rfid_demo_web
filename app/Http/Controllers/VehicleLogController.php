@@ -9,167 +9,177 @@ use Carbon\Carbon;
 
 class VehicleLogController extends Controller
 {
-    /**
-     * Get vehicle logs.
-     *
-     * ?after=<id>   → only rows with id > after, ascending  (used by live monitor)
-     * ?date=<date>  → filter by date                        (used by history tab)
-     * No params     → latest 200 rows descending            (used by history tab default)
-     */
+    // Thresholds ARE enforced. They are simply not surfaced on the dashboard.
+    private int $outThresholdMinutes = 3;   // must stay parked this long before OUT is allowed
+    private int $inThresholdMinutes = 3;    // must wait this long after leaving before IN is allowed
+
     public function index(Request $request)
     {
         $query = VehicleLog::with('vehicle');
 
         if ($request->has('after')) {
-            $query->where('id', '>', (int) $request->input('after'))
-                  ->orderBy('id', 'asc');
+            $query->where('id', '>', (int) $request->input('after'))->orderBy('id', 'asc');
         } else {
             $query->orderBy('id', 'desc');
         }
 
-        if ($request->has('date')) {
-            $query->whereDate('logged_at', $request->input('date'));
-        }
+        if ($request->filled('date')) $query->whereDate('logged_at', $request->input('date'));
+        if ($request->filled('vehicle_id')) $query->where('vehicle_id', $request->input('vehicle_id'));
+        if ($request->filled('direction')) $query->where('direction', $request->input('direction'));
 
-        if ($request->has('vehicle_id')) {
-            $query->where('vehicle_id', $request->input('vehicle_id'));
-        }
+        return response()->json($query->limit(500)->get()->map(fn ($log) => $this->formatLog($log)));
+    }
 
-        $logs = $query->limit(500)->get()->map(fn($log) => $this->formatLog($log));
+    public function summary()
+    {
+        $inside = VehicleLog::where('direction', 'in')
+            ->whereNotExists(function ($q) {
+                $q->from('vehicle_logs as out_log')
+                    ->whereColumn('out_log.paired_log_id', 'vehicle_logs.id');
+            })
+            ->count();
 
-        return response()->json($logs);
+        return response()->json([
+            'registered' => Vehicle::count(),
+            'inside' => $inside,
+            'today_in' => VehicleLog::whereDate('logged_at', today())->where('direction', 'in')->count(),
+            'today_out' => VehicleLog::whereDate('logged_at', today())->where('direction', 'out')->count(),
+        ]);
     }
 
     /**
-     * Called by the Node.js WebSocket server when it receives a raw RFID tag.
-     *
-     * Logic:
-     *  - Look up vehicle by EPC tag
-     *  - If not found → return 'ignored'
-     *  - If vehicle last seen direction was 'in' → log 'out', pair with IN log
-     *  - Otherwise → log 'in'
-     *
-     * Returns the full vehicle log entry so Node.js can broadcast it.
+     * RFID gate rules (thresholds enforced, but hidden from UI):
+     * - Unknown EPC = ignored.
+     * - Vehicle currently IN:
+     *     - parked < 3 min  = blocked (no OUT log). Returned as 'ignored' so the UI shows nothing.
+     *     - parked >= 3 min = create OUT.
+     * - Vehicle currently OUT:
+     *     - left < 3 min ago  = blocked (no IN log). Returned as 'ignored' so the UI shows nothing.
+     *     - left >= 3 min ago = create IN.
      */
     public function process(Request $request)
     {
-        $epc       = $request->input('epc_tag');
+        $epc = trim((string) $request->input('epc_tag'));
         $antennaNo = $request->input('antenna_no');
 
-        if (!$epc) {
+        if ($epc === '') {
             return response()->json(['status' => 'error', 'message' => 'epc_tag required'], 422);
         }
 
-        // Look up the vehicle
         $vehicle = Vehicle::findByEpc($epc);
-
         if (!$vehicle) {
-            return response()->json(['status' => 'ignored']);
+            return response()->json(['status' => 'ignored', 'message' => 'Unregistered vehicle tag']);
         }
 
-        // Determine direction: check the last log for this vehicle
-        $lastLog = VehicleLog::where('vehicle_id', $vehicle->id)
+        $openIn = VehicleLog::where('vehicle_id', $vehicle->id)
+            ->where('direction', 'in')
+            ->whereNotExists(function ($q) {
+                $q->from('vehicle_logs as paired')
+                    ->whereColumn('paired.paired_log_id', 'vehicle_logs.id');
+            })
             ->orderBy('logged_at', 'desc')
             ->first();
 
-        $direction   = (!$lastLog || $lastLog->direction === 'out') ? 'in' : 'out';
-        $pairedLogId = null;
+        if ($openIn) {
+            // Vehicle is INSIDE -> candidate for OUT
+            $secondsInside = (int) round(Carbon::parse($openIn->logged_at)->diffInSeconds(now()));
+            if ($secondsInside < $this->outThresholdMinutes * 60) {
+                // Blocked, but hidden: report as ignored so the dashboard displays nothing.
+                return response()->json(['status' => 'ignored', 'message' => 'OUT threshold not met']);
+            }
 
-        // If going OUT, find the open IN log to pair with
-        if ($direction === 'out') {
-            $openIn = VehicleLog::where('vehicle_id', $vehicle->id)
-                ->where('direction', 'in')
-                ->whereNotExists(function ($q) {
-                    $q->from('vehicle_logs as paired')
-                      ->whereColumn('paired.paired_log_id', 'vehicle_logs.id');
-                })
+            $log = VehicleLog::create([
+                'vehicle_id' => $vehicle->id,
+                'epc_tag' => $epc,
+                'antenna_no' => $antennaNo,
+                'direction' => 'out',
+                'logged_at' => now(),
+                'paired_log_id' => $openIn->id,
+            ]);
+        } else {
+            // Vehicle is OUTSIDE -> candidate for IN
+            $lastOut = VehicleLog::where('vehicle_id', $vehicle->id)
+                ->where('direction', 'out')
                 ->orderBy('logged_at', 'desc')
                 ->first();
 
-            $pairedLogId = $openIn?->id;
+            if ($lastOut) {
+                $secondsSinceOut = (int) round(Carbon::parse($lastOut->logged_at)->diffInSeconds(now()));
+                if ($secondsSinceOut < $this->inThresholdMinutes * 60) {
+                    // Blocked, but hidden: report as ignored so the dashboard displays nothing.
+                    return response()->json(['status' => 'ignored', 'message' => 'IN threshold not met']);
+                }
+            }
+
+            $log = VehicleLog::create([
+                'vehicle_id' => $vehicle->id,
+                'epc_tag' => $epc,
+                'antenna_no' => $antennaNo,
+                'direction' => 'in',
+                'logged_at' => now(),
+                'paired_log_id' => null,
+            ]);
         }
 
-        // Save the log
-        $log = VehicleLog::create([
-            'vehicle_id'    => $vehicle->id,
-            'epc_tag'       => $epc,
-            'antenna_no'    => $antennaNo,
-            'direction'     => $direction,
-            'logged_at'     => now(),
-            'paired_log_id' => $pairedLogId,
-        ]);
-
-        // Reload with vehicle relationship
         $log->load('vehicle');
 
         return response()->json([
-            'status'    => 'logged',
-            'direction' => $direction,
-            'duration'  => $log->getDuration(),
-            'vehicle'   => [
-                'id'           => $vehicle->id,
-                'plate_number' => $vehicle->plate_number,
-                'vehicle_name' => $vehicle->vehicle_name,
-                'vehicle_type' => $vehicle->vehicle_type,
-            ],
+            'status' => 'logged',
+            'direction' => $log->direction,
+            'duration' => $log->getDuration(),
+            'vehicle' => $this->vehiclePayload($vehicle),
             'log' => $this->formatLog($log),
         ]);
     }
 
-    /**
-     * Get currently inside vehicles — unpaired IN logs
-     */
     public function inside()
     {
         $logs = VehicleLog::with('vehicle')
             ->where('direction', 'in')
             ->whereNotExists(function ($q) {
-                $q->from('vehicle_logs as out_log')
-                  ->whereColumn('out_log.paired_log_id', 'vehicle_logs.id');
+                $q->from('vehicle_logs as out_log')->whereColumn('out_log.paired_log_id', 'vehicle_logs.id');
             })
             ->orderBy('logged_at', 'desc')
             ->get()
-            ->map(function ($log) {
-                $seconds = Carbon::parse($log->logged_at)->diffInSeconds(now());
-                $hours   = intdiv($seconds, 3600);
-                $minutes = intdiv($seconds % 3600, 60);
-                $secs    = $seconds % 60;
-
-                if ($hours > 0)       $elapsed = "{$hours} hr " . ($minutes > 0 ? "{$minutes} min" : "");
-                elseif ($minutes > 0) $elapsed = "{$minutes} min {$secs} sec";
-                else                  $elapsed = "{$secs} sec";
-
-                return [
-                    'log_id'    => $log->id,
-                    'logged_at' => $log->logged_at,
-                    'elapsed'   => $elapsed,
-                    'vehicle'   => $log->vehicle ? [
-                        'id'           => $log->vehicle->id,
-                        'plate_number' => $log->vehicle->plate_number,
-                        'vehicle_name' => $log->vehicle->vehicle_name,
-                        'vehicle_type' => $log->vehicle->vehicle_type,
-                    ] : null,
-                ];
-            });
+            ->map(fn ($log) => $this->formatInside($log));
 
         return response()->json($logs);
+    }
+
+    private function formatInside(VehicleLog $log): array
+    {
+        $seconds = (int) round(Carbon::parse($log->logged_at)->diffInSeconds(now()));
+        $minutes = intdiv($seconds, 60);
+        $secs = $seconds % 60;
+
+        return [
+            'log_id' => $log->id,
+            'logged_at' => $log->logged_at,
+            'elapsed' => $minutes > 0 ? "{$minutes} min {$secs} sec" : "{$secs} sec",
+            'vehicle' => $log->vehicle ? $this->vehiclePayload($log->vehicle) : null,
+        ];
     }
 
     private function formatLog(VehicleLog $log): array
     {
         return [
-            'id'            => $log->id,
-            'direction'     => $log->direction,
-            'logged_at'     => $log->logged_at,
-            'antenna_no'    => $log->antenna_no,
+            'id' => $log->id,
+            'direction' => $log->direction,
+            'logged_at' => $log->logged_at,
+            'antenna_no' => $log->antenna_no,
             'paired_log_id' => $log->paired_log_id,
-            'duration'      => $log->getDuration(),
-            'vehicle'       => $log->vehicle ? [
-                'id'           => $log->vehicle->id,
-                'plate_number' => $log->vehicle->plate_number,
-                'vehicle_name' => $log->vehicle->vehicle_name,
-                'vehicle_type' => $log->vehicle->vehicle_type,
-            ] : null,
+            'duration' => $log->getDuration(),
+            'vehicle' => $log->vehicle ? $this->vehiclePayload($log->vehicle) : null,
+        ];
+    }
+
+    private function vehiclePayload(Vehicle $vehicle): array
+    {
+        return [
+            'id' => $vehicle->id,
+            'plate_number' => $vehicle->plate_number,
+            'vehicle_name' => $vehicle->vehicle_name,
+            'vehicle_type' => $vehicle->vehicle_type,
         ];
     }
 }

@@ -2,11 +2,27 @@
     <div class="pos-root">
         <div class="scanline-overlay"></div>
 
+        <!-- DS9908R HID input — always focused, visually hidden -->
+        <input
+            ref="hidInput"
+            v-model="hidBuffer"
+            class="hid-hidden-input"
+            type="text"
+            autocomplete="off"
+            autocorrect="off"
+            autocapitalize="off"
+            spellcheck="false"
+            inputmode="none"
+            @keydown.enter.prevent="handleHidScan"
+            @keydown.tab.prevent="handleHidScan"
+            @focus="hidFocused = true"
+            @blur="onHidBlur"
+        />
+
         <!-- ── TOP BAR ── -->
         <header class="pos-header">
             <div class="pos-header__brand">
                 <span class="brand-icon">⬡</span>
-
                 <div>
                     <span class="brand-name">RFID POS</span>
                     <span class="brand-sub">Cashier Station</span>
@@ -19,16 +35,26 @@
             </div>
 
             <div class="pos-header__status">
-                <a href="/monitor/retail" class="header-btn">← Retail</a>
-                <!-- ADD THIS -->
+                <a href="/retail" class="header-btn">← Retail</a>
 
                 <div
                     class="ws-badge"
                     :class="wsConnected ? 'ws-badge--live' : 'ws-badge--off'"
                 >
                     <span class="ws-dot"></span>
-                    {{ wsConnected ? "SCANNER LIVE" : "CONNECTING…" }}
+                    FX9600 {{ wsConnected ? "LIVE" : "…" }}
                 </div>
+
+                <div
+                    class="ws-badge"
+                    :class="hidFocused ? 'ws-badge--live' : 'ws-badge--hid'"
+                    @click="focusHid"
+                    style="cursor: pointer"
+                >
+                    <span class="ws-dot"></span>
+                    DS9908R {{ hidFocused ? "READY" : "CLICK TO ARM" }}
+                </div>
+
                 <button class="header-btn" @click="showHistory = true">
                     📋 History
                 </button>
@@ -68,18 +94,54 @@
                         v-if="lastScanItem"
                         class="last-scan-flash"
                         :key="lastScanFlashKey"
+                        :class="
+                            lastScanItem.source === 'barcode'
+                                ? 'flash--barcode'
+                                : lastScanItem.source === 'hid'
+                                  ? 'flash--hid'
+                                  : ''
+                        "
                     >
                         <div class="flash-check">✓</div>
                         <div class="flash-content">
                             <span class="flash-name">{{
                                 lastScanItem.item_name
                             }}</span>
-                            <span class="flash-sku">{{
-                                lastScanItem.sku
-                            }}</span>
+                            <span class="flash-sku"
+                                >{{ lastScanItem.sku }}
+                                <span
+                                    class="flash-source-badge"
+                                    v-if="lastScanItem.source === 'barcode'"
+                                    >BARCODE</span
+                                >
+                                <span
+                                    class="flash-source-badge flash-source-badge--hid"
+                                    v-else-if="lastScanItem.source === 'hid'"
+                                    >HID RFID</span
+                                >
+                                <span
+                                    class="flash-source-badge flash-source-badge--ws"
+                                    v-else
+                                    >FX9600</span
+                                >
+                            </span>
                         </div>
                         <div class="flash-price">
                             ₱{{ fmt(lastScanItem.price) }}
+                        </div>
+                    </div>
+                </transition>
+
+                <!-- Scan error flash -->
+                <transition name="scan-flash">
+                    <div
+                        v-if="scanError"
+                        class="last-scan-flash flash--error"
+                        :key="scanErrorKey"
+                    >
+                        <div class="flash-check flash-check--error">✕</div>
+                        <div class="flash-content">
+                            <span class="flash-name">{{ scanError }}</span>
                         </div>
                     </div>
                 </transition>
@@ -94,7 +156,7 @@
                         </div>
                         <p class="empty-label">Scanner is listening…</p>
                         <p class="empty-hint">
-                            Present items to the RFID reader
+                            Present RFID tags or scan barcodes
                         </p>
                     </div>
 
@@ -119,9 +181,29 @@
                                         class="meta-cat"
                                         >{{ item.category }}</span
                                     >
-                                    <span class="meta-antenna"
+                                    <span
+                                        v-if="item.antenna_no"
+                                        class="meta-antenna"
                                         >A{{ item.antenna_no }}</span
                                     >
+                                    <span
+                                        class="meta-source"
+                                        :class="
+                                            item.source === 'barcode'
+                                                ? 'meta-source--barcode'
+                                                : item.source === 'hid'
+                                                  ? 'meta-source--hid'
+                                                  : 'meta-source--ws'
+                                        "
+                                    >
+                                        {{
+                                            item.source === "barcode"
+                                                ? "▦ BC"
+                                                : item.source === "hid"
+                                                  ? "⬡ HID"
+                                                  : "📡 WS"
+                                        }}
+                                    </span>
                                     <span class="meta-time">{{
                                         item.readAt
                                     }}</span>
@@ -221,9 +303,9 @@
                         class="pos-input pos-input--cash"
                         placeholder="₱ 0.00"
                         min="0"
-                        @input="onCashInput"
+                        @focus="hidFocused = false"
+                        @blur="focusHid"
                     />
-                    <!-- Quick denomination buttons -->
                     <div class="denom-grid">
                         <button
                             v-for="d in denoms"
@@ -311,7 +393,6 @@
             <div class="receipt-modal">
                 <div class="receipt-paper">
                     <div class="receipt-teeth receipt-teeth--top"></div>
-
                     <div class="receipt-body">
                         <div class="receipt-store">⬡ RFID RETAIL</div>
                         <div class="receipt-tagline">Official Receipt</div>
@@ -321,7 +402,6 @@
                         <div class="receipt-tx">
                             TX# {{ completedReceipt.txId }}
                         </div>
-
                         <div class="receipt-rule">
                             - - - - - - - - - - - - - - - - -
                         </div>
@@ -331,7 +411,6 @@
                         <div class="receipt-rule">
                             - - - - - - - - - - - - - - - - -
                         </div>
-
                         <div
                             v-for="(item, i) in completedReceipt.items"
                             :key="i"
@@ -348,7 +427,6 @@
                             </div>
                             <div class="receipt-item__sku">{{ item.sku }}</div>
                         </div>
-
                         <div class="receipt-rule">
                             - - - - - - - - - - - - - - - - -
                         </div>
@@ -392,10 +470,8 @@
                             {{ completedReceipt.sessionId }}
                         </div>
                     </div>
-
                     <div class="receipt-teeth receipt-teeth--bottom"></div>
                 </div>
-
                 <div class="receipt-actions">
                     <button class="btn-save-receipt" @click="saveReceipt">
                         ⬇ Save Receipt
@@ -475,6 +551,22 @@ function playBeep() {
     } catch (e) {}
 }
 
+function playError() {
+    try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.frequency.setValueAtTime(300, ctx.currentTime);
+        osc.frequency.setValueAtTime(200, ctx.currentTime + 0.1);
+        gain.gain.setValueAtTime(0.2, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.3);
+        osc.start(ctx.currentTime);
+        osc.stop(ctx.currentTime + 0.3);
+    } catch (e) {}
+}
+
 export default {
     name: "RetailPOS",
 
@@ -495,10 +587,19 @@ export default {
             lastScanItem: null,
             lastScanFlashKey: 0,
 
+            // scan error flash
+            scanError: null,
+            scanErrorKey: 0,
+            scanErrorTimer: null,
+
+            // DS9908R HID
+            hidBuffer: "",
+            hidFocused: false,
+
             // discount
             promoInput: "",
             discountApplied: false,
-            discountType: null, // 'percent' | 'fixed' | 'inline_percent' | 'inline_fixed'
+            discountType: null,
             discountValue: 0,
             discountLabel: "",
             discountError: "",
@@ -592,16 +693,20 @@ export default {
         this.clockInterval = setInterval(this.tickClock, 1000);
         this.loadItems();
         this.connectWebSocket();
+        this.focusHid();
+        window.addEventListener("click", this.onWindowClick);
     },
 
     beforeUnmount() {
         clearInterval(this.clockInterval);
         clearTimeout(this.wsReconnectTimer);
+        clearTimeout(this.scanErrorTimer);
+        window.removeEventListener("click", this.onWindowClick);
         if (this.ws) this.ws.close();
     },
 
     methods: {
-        // ── CLOCK ──
+        // ── CLOCK ──────────────────────────────────────────────────
         tickClock() {
             const now = new Date();
             this.localTime = now.toLocaleTimeString("en-US", {
@@ -618,8 +723,7 @@ export default {
             });
         },
         nowStamp() {
-            const now = new Date();
-            return now.toLocaleTimeString("en-US", {
+            return new Date().toLocaleTimeString("en-US", {
                 hour: "2-digit",
                 minute: "2-digit",
                 second: "2-digit",
@@ -633,7 +737,7 @@ export default {
             });
         },
 
-        // ── WEBSOCKET ──
+        // ── WEBSOCKET (FX9600) ──────────────────────────────────────
         connectWebSocket() {
             const wsUrl = `ws://${window.location.hostname}:${window.WS_PORT || 8888}`;
             this.ws = new WebSocket(wsUrl);
@@ -662,62 +766,142 @@ export default {
             this.ws.onerror = () => this.ws.close();
         },
 
-        // ── TAG HANDLING ──
+        // FX9600 WebSocket tags
         handleTags(tags) {
-            // console.log("RAW TAGS:", JSON.stringify(tags)); // ADD THIS
-            // console.log("Items registry:", this.items); //
             const itemMap = {};
-            // TO
             this.items.forEach((i) => {
                 if (!i.epc_tag) return;
-
-                const clean = i.epc_tag.trim().toLowerCase();
-                itemMap[clean] = i;
+                itemMap[i.epc_tag.trim().toLowerCase()] = i;
             });
             tags.forEach((tag) => {
-                const epc = tag.idHex.toLowerCase(); // normalize incoming tag
-                if (this.scannedEpcs.has(epc)) return;
+                const epc = tag.idHex.toLowerCase();
                 const matched = itemMap[epc];
-                if (!matched) {
-                    // console.warn("❌ No match for:", epc);
-                    return;
-                }
-
-                this.scannedEpcs.add(epc);
-
-                const row = {
-                    uid: `${epc}-${Date.now()}`,
-                    epc_tag: epc,
-                    item_name: matched.item_name,
-                    sku: matched.sku,
-                    category: matched.category,
-                    price: matched.price,
-                    antenna_no: tag.antenna_no ?? tag.antenna ?? null,
-                    readAt: this.nowStamp(),
-                    isNew: true,
-                };
-
-                this.cart.unshift(row);
-                this.lastScanItem = row;
-                this.lastScanFlashKey++;
-                playBeep();
-
-                setTimeout(() => {
-                    row.isNew = false;
-                }, 1400);
-
-                // persist scan
-                axios
-                    .post("/api/retail/scans", {
-                        session_id: this.sessionId,
-                        epc_tag: epc,
-                        antenna_no: row.antenna_no,
-                    })
-                    .catch(() => {});
+                if (!matched) return;
+                this.addToCartByEpc(epc, matched, "ws");
             });
         },
 
-        // ── ITEMS ──
+        // ── DS9908R HID ─────────────────────────────────────────────
+        focusHid() {
+            this.$nextTick(() => {
+                const el = this.$refs.hidInput;
+                if (el && document.activeElement !== el) el.focus();
+            });
+        },
+        onHidBlur() {
+            this.hidFocused = false;
+            setTimeout(() => {
+                const active = document.activeElement;
+                const isInteractive =
+                    active &&
+                    ["BUTTON", "INPUT", "SELECT", "A", "TEXTAREA"].includes(
+                        active.tagName,
+                    );
+                if (!isInteractive) this.focusHid();
+            }, 150);
+        },
+        onWindowClick(e) {
+            const tag = e.target?.tagName;
+            if (["BUTTON", "SELECT", "A", "INPUT", "TEXTAREA"].includes(tag))
+                return;
+            this.focusHid();
+        },
+        handleHidScan() {
+            const raw = this.hidBuffer.trim();
+            this.hidBuffer = "";
+            if (!raw) return;
+
+            // Pure numeric 8–13 digits → barcode
+            const isBarcode = /^\d{8,13}$/.test(raw);
+            // Hex 16–24 chars → RFID EPC
+            const isEpc = /^[0-9a-fA-F]{16,24}$/.test(raw);
+
+            if (isBarcode) {
+                this.handleBarcodeInput(raw);
+            } else if (isEpc) {
+                // Look up from loaded items registry first
+                const epc = raw.toLowerCase();
+                const matched = this.items.find((i) => i.epc_tag === epc);
+                if (matched) {
+                    this.addToCartByEpc(epc, matched, "hid");
+                } else {
+                    this.showScanError("RFID tag not registered");
+                }
+            } else {
+                this.showScanError("Unrecognized scan: " + raw.slice(0, 20));
+            }
+
+            this.focusHid();
+        },
+        async handleBarcodeInput(barcode) {
+            try {
+                const { data } = await axios.get(
+                    `/api/retail/tags/by-barcode/${barcode}`,
+                );
+                this.addToCartByEpc(data.epc_tag, data, "barcode");
+            } catch (e) {
+                if (e.response?.status === 404) {
+                    this.showScanError("Barcode not found: " + barcode);
+                } else {
+                    this.showScanError("Barcode lookup failed");
+                }
+                playError();
+            }
+        },
+        showScanError(msg) {
+            this.scanError = msg;
+            this.scanErrorKey++;
+            clearTimeout(this.scanErrorTimer);
+            this.scanErrorTimer = setTimeout(() => {
+                this.scanError = null;
+            }, 3000);
+        },
+
+        // ── SHARED CART ADD ─────────────────────────────────────────
+        // source: 'ws' | 'hid' | 'barcode'
+        addToCartByEpc(epc, itemData, source = "ws") {
+            epc = epc.toLowerCase();
+            if (this.scannedEpcs.has(epc)) return;
+
+            if (!itemData) {
+                this.showScanError("Item not found for EPC");
+                return;
+            }
+
+            this.scannedEpcs.add(epc);
+
+            const row = {
+                uid: `${epc}-${Date.now()}`,
+                epc_tag: epc,
+                item_name: itemData.item_name,
+                sku: itemData.sku,
+                category: itemData.category ?? null,
+                price: itemData.price ?? null,
+                antenna_no: null,
+                readAt: this.nowStamp(),
+                isNew: true,
+                source,
+            };
+
+            this.cart.unshift(row);
+            this.lastScanItem = row;
+            this.lastScanFlashKey++;
+            playBeep();
+
+            setTimeout(() => {
+                row.isNew = false;
+            }, 1400);
+
+            axios
+                .post("/api/retail/scans", {
+                    session_id: this.sessionId,
+                    epc_tag: epc,
+                    antenna_no: row.antenna_no,
+                })
+                .catch(() => {});
+        },
+
+        // ── ITEMS ───────────────────────────────────────────────────
         async loadItems() {
             try {
                 const { data } = await axios.get("/api/retail/tags");
@@ -733,7 +917,7 @@ export default {
             }
         },
 
-        // ── CART ──
+        // ── CART ────────────────────────────────────────────────────
         removeFromCart(uid) {
             const idx = this.cart.findIndex((i) => i.uid === uid);
             if (idx === -1) return;
@@ -750,13 +934,12 @@ export default {
             this.removeDiscount();
         },
 
-        // ── DISCOUNT ──
+        // ── DISCOUNT ────────────────────────────────────────────────
         async applyDiscount() {
             this.discountError = "";
             const raw = this.promoInput.trim();
             if (!raw) return;
 
-            // Inline percent: "10%" or "10"
             const pctMatch = raw.match(/^(\d+(?:\.\d+)?)%?$/);
             if (pctMatch) {
                 const pct = parseFloat(pctMatch[1]);
@@ -771,7 +954,6 @@ export default {
                 return;
             }
 
-            // Try as promo code
             this.applyingDiscount = true;
             try {
                 const { data } = await axios.post(
@@ -779,7 +961,7 @@ export default {
                     { code: raw },
                 );
                 if (data.valid) {
-                    this.discountType = data.discount_type; // 'percent' | 'fixed'
+                    this.discountType = data.discount_type;
                     this.discountValue = data.discount_value;
                     this.discountLabel = `${raw} (${data.discount_type === "percent" ? data.discount_value + "%" : "₱" + data.discount_value} off)`;
                     this.discountApplied = true;
@@ -801,19 +983,12 @@ export default {
             this.promoInput = "";
         },
 
-        // ── PAYMENT ──
+        // ── PAYMENT ─────────────────────────────────────────────────
         setCash(val) {
-            if (val === null) {
-                this.cashTendered = this.grandTotal;
-            } else {
-                this.cashTendered = val;
-            }
-        },
-        onCashInput() {
-            // keep reactive
+            this.cashTendered = val === null ? this.grandTotal : val;
         },
 
-        // ── CHARGE ──
+        // ── CHARGE ──────────────────────────────────────────────────
         async charge() {
             if (!this.canCharge || this.charging) return;
             this.charging = true;
@@ -858,7 +1033,7 @@ export default {
             }
         },
 
-        // ── RECEIPT ──
+        // ── RECEIPT ─────────────────────────────────────────────────
         saveReceipt() {
             const r = this.completedReceipt;
             const lines = [
@@ -890,21 +1065,20 @@ export default {
             a.download = `receipt-TX${r.txId}.txt`;
             a.click();
         },
-        closeReceipt() {
-            // don't close mid-transaction
-        },
+        closeReceipt() {},
         newTransaction() {
             this.showReceipt = false;
             this.cart = [];
             this.scannedEpcs.clear();
             this.lastScanItem = null;
             this.cashTendered = null;
-            this.removeDiscount();
             this.sessionId = generateSessionId();
             this.completedReceipt = null;
+            this.removeDiscount();
+            this.$nextTick(() => this.focusHid());
         },
 
-        // ── HISTORY ──
+        // ── HISTORY ─────────────────────────────────────────────────
         async loadHistory() {
             this.loadingHistory = true;
             try {
@@ -918,22 +1092,32 @@ export default {
     },
 };
 </script>
+
 <style scoped>
 @import url("https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Syne:wght@700;800&family=Inter:wght@400;500;600&display=swap");
+
+/* ── HIDDEN HID INPUT ── */
+.hid-hidden-input {
+    position: fixed;
+    left: -9999px;
+    top: -9999px;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+    pointer-events: none;
+}
 
 /* ── ROOT ── */
 .pos-root {
     min-height: 100vh;
-    background: #f0f6ff; /* [cite: 2] Template Background */
-    font-family: "Inter", sans-serif; /* [cite: 1] Updated Typography */
-    color: #0f172a; /* [cite: 2] Template Primary Text */
+    background: #f0f6ff;
+    font-family: "Inter", sans-serif;
+    color: #0f172a;
     display: flex;
     flex-direction: column;
     position: relative;
     overflow: hidden;
 }
-
-/* Updated grid texture from template [cite: 4, 5] */
 .scanline-overlay {
     position: fixed;
     inset: 0;
@@ -950,10 +1134,10 @@ export default {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 0 28px; /* [cite: 6] */
+    padding: 0 28px;
     height: 60px;
     background: #ffffff;
-    border-bottom: 1.5px solid #e2eaf5; /* [cite: 7] Template Border */
+    border-bottom: 1.5px solid #e2eaf5;
     flex-shrink: 0;
     gap: 16px;
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
@@ -965,11 +1149,11 @@ export default {
 }
 .brand-icon {
     font-size: 1.4rem;
-    color: #0ea5e9; /* [cite: 8] Template Accent */
+    color: #0ea5e9;
     line-height: 1;
 }
 .brand-name {
-    font-family: "Syne", sans-serif; /* [cite: 9] Template Brand Font */
+    font-family: "Syne", sans-serif;
     font-size: 0.95rem;
     font-weight: 800;
     color: #0f172a;
@@ -980,7 +1164,7 @@ export default {
 .brand-sub {
     font-family: "DM Mono", monospace;
     font-size: 0.65rem;
-    color: #64748b; /* [cite: 10] Template Subtext */
+    color: #64748b;
     letter-spacing: 0.08em;
     text-transform: uppercase;
     display: block;
@@ -991,7 +1175,7 @@ export default {
 }
 .clock-time {
     display: block;
-    font-family: "DM Mono", monospace; /* [cite: 11] Template Clock Font */
+    font-family: "DM Mono", monospace;
     font-size: 1.3rem;
     color: #0f172a;
     letter-spacing: 0.05em;
@@ -1002,54 +1186,63 @@ export default {
     font-family: "DM Mono", monospace;
     font-size: 0.65rem;
     color: #94a3b8;
-    margin-top: 2px; /* [cite: 12] */
+    margin-top: 2px;
     letter-spacing: 0.06em;
 }
 .pos-header__status {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
 }
+
+/* Status pills */
 .ws-badge {
     display: flex;
     align-items: center;
     gap: 7px;
-    padding: 5px 12px;
+    padding: 5px 10px;
     border-radius: 100px;
-    font-family: "DM Mono", monospace; /* [cite: 14] */
-    font-size: 0.62rem;
+    font-family: "DM Mono", monospace;
+    font-size: 0.6rem;
     font-weight: 700;
-    letter-spacing: 0.08em;
+    letter-spacing: 0.06em;
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.05);
+    white-space: nowrap;
 }
 .ws-badge--live {
-    background: #eff6ff; /* [cite: 15] Template Badge BG */
+    background: #eff6ff;
     border: 1px solid #bfdbfe;
     color: #1d4ed8;
 }
 .ws-badge--off {
-    background: #fee2e2; /* [cite: 16] */
+    background: #fee2e2;
     border: 1px solid #fecaca;
     color: #dc2626;
+}
+.ws-badge--hid {
+    background: #fefce8;
+    border: 1px solid #fef08a;
+    color: #a16207;
 }
 .ws-dot {
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background: currentColor; /* [cite: 17] */
+    background: currentColor;
     animation: blink 1.4s ease-in-out infinite;
 }
 @keyframes blink {
     0%,
     100% {
         opacity: 1;
-    } /* [cite: 18] */
+    }
     50% {
         opacity: 0.2;
-    } /* [cite: 19] */
+    }
 }
+
 .header-btn {
-    background: #f1f5f9; /* [cite: 20] Template Secondary Button */
+    background: #f1f5f9;
     border: 1px solid #e2eaf5;
     color: #475569;
     padding: 6px 14px;
@@ -1058,10 +1251,13 @@ export default {
     font-family: "Inter", sans-serif;
     cursor: pointer;
     transition: all 0.15s;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
 }
 .header-btn:hover {
     background: #e2eaf5;
-    color: #0f172a; /* [cite: 22] */
+    color: #0f172a;
 }
 
 /* ── BODY ── */
@@ -1071,14 +1267,14 @@ export default {
     grid-template-columns: 1fr 380px;
     gap: 0;
     overflow: hidden;
-    min-height: 0; /* [cite: 23] */
+    min-height: 0;
 }
 
 /* ── CART PANEL ── */
 .cart-panel {
     display: flex;
     flex-direction: column;
-    border-right: 1.5px solid #e2eaf5; /* [cite: 24] */
+    border-right: 1.5px solid #e2eaf5;
     background: #ffffff;
     overflow: hidden;
     min-height: 0;
@@ -1086,11 +1282,11 @@ export default {
 .panel-head {
     display: flex;
     align-items: center;
-    justify-content: space-between; /* [cite: 25] */
+    justify-content: space-between;
     padding: 14px 24px;
     border-bottom: 1px solid #f1f5f9;
     flex-shrink: 0;
-    background: #fafbff; /* [cite: 26] Template Card Header */
+    background: #fafbff;
 }
 .panel-head__left {
     display: flex;
@@ -1098,7 +1294,7 @@ export default {
     gap: 10px;
 }
 .panel-title {
-    font-family: "Syne", sans-serif; /* [cite: 27] */
+    font-family: "Syne", sans-serif;
     font-size: 0.75rem;
     letter-spacing: 0.1em;
     color: #0f172a;
@@ -1108,48 +1304,60 @@ export default {
     font-size: 0.72rem;
     padding: 2px 10px;
     border-radius: 100px;
-    background: #f1f5f9; /* [cite: 28] */
+    background: #f1f5f9;
     border: 1px solid #e2eaf5;
     color: #475569;
     font-family: "DM Mono", monospace;
-    transition: all 0.2s; /* [cite: 29] */
+    transition: all 0.2s;
 }
 .cart-badge--active {
     background: #0f172a;
     border-color: #0f172a;
-    color: #ffffff; /* [cite: 30] */
+    color: #fff;
 }
 .btn-clear-cart {
     font-size: 0.72rem;
     padding: 4px 10px;
-    background: #fee2e2; /* [cite: 31] Template Delete Button */
+    background: #fee2e2;
     border: 1px solid #fecaca;
     color: #dc2626;
     border-radius: 6px;
     cursor: pointer;
     font-family: "Inter", sans-serif;
-    font-weight: 600; /* [cite: 32] */
+    font-weight: 600;
 }
 .btn-clear-cart:hover {
-    background: #fca5a5; /* [cite: 33] */
+    background: #fca5a5;
 }
 
-/* Last scan flash */
+/* Scan flash */
 .last-scan-flash {
     display: flex;
     align-items: center;
     gap: 12px;
     padding: 10px 24px;
-    background: #f0fdf4; /* [cite: 34] Light Success BG */
+    background: #f0fdf4;
     border-bottom: 1px solid #bbf7d0;
-    flex-shrink: 0; /* [cite: 35] */
+    flex-shrink: 0;
+}
+.flash--barcode {
+    background: #eff6ff;
+    border-bottom-color: #bfdbfe;
+}
+.flash--hid {
+    background: #fefce8;
+    border-bottom-color: #fef08a;
+}
+.flash--error {
+    background: #fef2f2;
+    border-bottom-color: #fecaca;
 }
 .flash-check {
     width: 28px;
     height: 28px;
     border-radius: 50%;
     background: #dcfce7;
-    color: #16a34a; /* [cite: 36] Template Green */
+    color: #16a34a;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1157,37 +1365,62 @@ export default {
     font-size: 0.85rem;
     flex-shrink: 0;
 }
+.flash-check--error {
+    background: #fee2e2;
+    color: #dc2626;
+}
 .flash-content {
     flex: 1;
-    min-width: 0; /* [cite: 37] */
+    min-width: 0;
 }
 .flash-name {
     display: block;
     font-size: 0.85rem;
     font-weight: 600;
-    color: #0f172a; /* [cite: 38] */
+    color: #0f172a;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
 }
 .flash-sku {
-    display: block;
+    display: flex;
+    align-items: center;
+    gap: 6px;
     font-family: "DM Mono", monospace;
     font-size: 0.65rem;
-    color: #16a34a; /* [cite: 39] */
+    color: #16a34a;
+}
+.flash-source-badge {
+    font-size: 0.55rem;
+    font-weight: 700;
+    padding: 1px 5px;
+    border-radius: 3px;
+    background: #dbeafe;
+    color: #1d4ed8;
+    border: 1px solid #bfdbfe;
+}
+.flash-source-badge--hid {
+    background: #fef9c3;
+    color: #854d0e;
+    border-color: #fef08a;
+}
+.flash-source-badge--ws {
+    background: #dcfce7;
+    color: #15803d;
+    border-color: #bbf7d0;
 }
 .flash-price {
     font-size: 1rem;
     font-weight: 800;
     color: #16a34a;
-    font-family: "Syne", sans-serif; /* [cite: 40] */
+    font-family: "Syne", sans-serif;
     flex-shrink: 0;
 }
 .scan-flash-enter-active {
     animation: flashIn 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 .scan-flash-leave-active {
-    transition: opacity 0.3s; /* [cite: 41] */
+    transition: opacity 0.3s;
 }
 .scan-flash-leave-to {
     opacity: 0;
@@ -1196,11 +1429,11 @@ export default {
     from {
         transform: translateY(-8px);
         opacity: 0;
-    } /* [cite: 42] */
+    }
     to {
         transform: translateY(0);
         opacity: 1;
-    } /* [cite: 43] */
+    }
 }
 
 /* Cart list */
@@ -1208,26 +1441,25 @@ export default {
     flex: 1;
     overflow-y: auto;
     overflow-x: hidden;
-    padding: 8px 0; /* [cite: 44] */
+    padding: 8px 0;
 }
 .cart-list::-webkit-scrollbar {
     width: 4px;
 }
 .cart-list::-webkit-scrollbar-track {
-    background: transparent; /* [cite: 45] */
+    background: transparent;
 }
 .cart-list::-webkit-scrollbar-thumb {
     background: #e2eaf5;
-    border-radius: 2px; /* [cite: 46] */
+    border-radius: 2px;
 }
 
-/* empty state */
 .cart-empty {
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    height: 100%; /* [cite: 47] */
+    height: 100%;
     padding: 48px 24px;
     color: #94a3b8;
 }
@@ -1237,13 +1469,13 @@ export default {
     height: 80px;
     display: flex;
     align-items: center;
-    justify-content: center; /* [cite: 48] */
+    justify-content: center;
     margin-bottom: 20px;
 }
 .pulse-icon {
     font-size: 2rem;
     position: relative;
-    z-index: 2; /* [cite: 49] */
+    z-index: 2;
     color: #cbd5e1;
 }
 .pulse-ring {
@@ -1251,35 +1483,35 @@ export default {
     border: 1.5px solid rgba(14, 165, 233, 0.2);
     border-radius: 50%;
     width: 50px;
-    height: 50px; /* [cite: 50] */
+    height: 50px;
     animation: radar 2.2s ease-out infinite;
 }
 .pulse-ring.r2 {
     width: 78px;
     height: 78px;
-    animation-delay: 0.8s; /* [cite: 51] */
+    animation-delay: 0.8s;
 }
 @keyframes radar {
     0% {
         opacity: 1;
         transform: scale(0.4);
-    } /* [cite: 52] */
+    }
     100% {
         opacity: 0;
         transform: scale(1);
-    } /* [cite: 53] */
+    }
 }
 .empty-label {
     font-family: "Syne", sans-serif;
     font-size: 1rem;
     color: #64748b;
     margin: 0 0 4px;
-    font-weight: 700; /* [cite: 54] */
+    font-weight: 700;
 }
 .empty-hint {
     font-size: 0.75rem;
     color: #94a3b8;
-    margin: 0; /* [cite: 55] */
+    margin: 0;
 }
 
 /* Cart rows */
@@ -1287,12 +1519,12 @@ export default {
     display: flex;
     align-items: center;
     gap: 12px;
-    padding: 12px 24px; /* [cite: 56] */
+    padding: 12px 24px;
     border-bottom: 1px solid #f1f5f9;
     transition: background 0.15s;
 }
 .cart-row:hover {
-    background: #f8faff; /* [cite: 57] Template Row Hover */
+    background: #f8faff;
 }
 .cart-row--new {
     animation: rowFlash 1.4s ease-out;
@@ -1300,10 +1532,10 @@ export default {
 @keyframes rowFlash {
     0% {
         background: #dbeafe;
-    } /* [cite: 58] */
+    }
     100% {
         background: transparent;
-    } /* [cite: 59] */
+    }
 }
 .cart-row-enter-active {
     animation: rowIn 0.25s ease-out;
@@ -1312,11 +1544,11 @@ export default {
     from {
         transform: translateX(-8px);
         opacity: 0;
-    } /* [cite: 60] */
+    }
     to {
         transform: translateX(0);
         opacity: 1;
-    } /* [cite: 61] */
+    }
 }
 .cart-row__num {
     font-family: "DM Mono", monospace;
@@ -1324,7 +1556,7 @@ export default {
     color: #94a3b8;
     width: 20px;
     flex-shrink: 0;
-    text-align: right; /* [cite: 62] */
+    text-align: right;
 }
 .cart-row__info {
     flex: 1;
@@ -1334,7 +1566,7 @@ export default {
     display: block;
     font-size: 0.9rem;
     font-weight: 600;
-    color: #1e293b; /* [cite: 63] */
+    color: #1e293b;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1342,15 +1574,15 @@ export default {
 }
 .cart-row__meta {
     display: flex;
-    gap: 8px;
-    align-items: center; /* [cite: 64] */
+    gap: 6px;
+    align-items: center;
     flex-wrap: wrap;
 }
 .meta-sku {
     font-family: "DM Mono", monospace;
     font-size: 0.62rem;
     color: #1d4ed8;
-    background: #eff6ff; /* [cite: 65] Template Tag BG */
+    background: #eff6ff;
     padding: 1px 6px;
     border-radius: 4px;
     border: 1px solid #bfdbfe;
@@ -1359,14 +1591,36 @@ export default {
 .meta-antenna,
 .meta-time {
     font-size: 0.65rem;
-    color: #64748b; /* [cite: 66] */
+    color: #64748b;
+}
+.meta-source {
+    font-family: "DM Mono", monospace;
+    font-size: 0.58rem;
+    font-weight: 600;
+    padding: 1px 5px;
+    border-radius: 3px;
+}
+.meta-source--barcode {
+    background: #dbeafe;
+    color: #1d4ed8;
+    border: 1px solid #bfdbfe;
+}
+.meta-source--hid {
+    background: #fef9c3;
+    color: #854d0e;
+    border: 1px solid #fef08a;
+}
+.meta-source--ws {
+    background: #dcfce7;
+    color: #15803d;
+    border: 1px solid #bbf7d0;
 }
 .cart-row__price {
     font-family: "DM Mono", monospace;
     font-size: 0.9rem;
     font-weight: 700;
     color: #0f172a;
-    flex-shrink: 0; /* [cite: 67] */
+    flex-shrink: 0;
 }
 .cart-row__remove {
     background: none;
@@ -1376,18 +1630,18 @@ export default {
     font-size: 0.75rem;
     padding: 4px;
     border-radius: 4px;
-    flex-shrink: 0; /* [cite: 68] */
+    flex-shrink: 0;
     transition: color 0.15s;
 }
 .cart-row__remove:hover {
-    color: #ef4444; /* [cite: 69] */
+    color: #ef4444;
 }
 
 /* Cart footer */
 .cart-footer {
     border-top: 1.5px solid #e2eaf5;
     padding: 14px 24px;
-    background: #ffffff; /* [cite: 70] */
+    background: #ffffff;
     flex-shrink: 0;
 }
 .cart-footer__row {
@@ -1395,7 +1649,7 @@ export default {
     justify-content: space-between;
     font-size: 0.82rem;
     color: #64748b;
-    margin-bottom: 4px; /* [cite: 71] */
+    margin-bottom: 4px;
 }
 .cart-footer__row--discount .discount-val {
     color: #16a34a;
@@ -1403,13 +1657,13 @@ export default {
 .cart-footer__total {
     display: flex;
     justify-content: space-between;
-    font-size: 1.15rem; /* [cite: 72] */
+    font-size: 1.15rem;
     font-weight: 800;
     color: #0f172a;
     margin-top: 8px;
     padding-top: 8px;
     border-top: 1px solid #f1f5f9;
-    font-family: "Syne", sans-serif; /* [cite: 73] Template Total Font */
+    font-family: "Syne", sans-serif;
 }
 
 /* ── CHECKOUT PANEL ── */
@@ -1418,20 +1672,19 @@ export default {
     flex-direction: column;
     padding: 20px 22px;
     gap: 14px;
-    overflow-y: auto; /* [cite: 74] */
+    overflow-y: auto;
     background: #ffffff;
 }
 .checkout-panel::-webkit-scrollbar {
-    width: 4px; /* [cite: 75] */
+    width: 4px;
 }
 .checkout-panel::-webkit-scrollbar-thumb {
     background: #e2eaf5;
     border-radius: 2px;
 }
-
 .checkout-block {
     display: flex;
-    flex-direction: column; /* [cite: 76] */
+    flex-direction: column;
     gap: 8px;
 }
 .checkout-block__label {
@@ -1439,37 +1692,37 @@ export default {
     font-size: 0.65rem;
     letter-spacing: 0.1em;
     color: #94a3b8;
-    font-weight: 600; /* [cite: 77] */
+    font-weight: 600;
     text-transform: uppercase;
 }
 .checkout-divider {
     height: 1px;
     background: #f1f5f9;
-    margin: 2px 0; /* [cite: 78] */
+    margin: 2px 0;
 }
 
 .pos-input {
     width: 100%;
     padding: 10px 14px;
     background: #ffffff;
-    border: 1.5px solid #e2eaf5; /* [cite: 79] */
+    border: 1.5px solid #e2eaf5;
     border-radius: 10px;
     color: #0f172a;
     font-family: "Inter", sans-serif;
     font-size: 0.9rem;
     outline: none;
-    box-sizing: border-box; /* [cite: 80] */
+    box-sizing: border-box;
     transition: all 0.15s;
 }
 .pos-input:focus {
     border-color: #7dd3fc;
-    box-shadow: 0 0 0 3px rgba(14, 165, 233, 0.1); /* [cite: 81] Template Focus */
+    box-shadow: 0 0 0 3px rgba(14, 165, 233, 0.1);
 }
 .pos-input--cash {
     font-family: "DM Mono", monospace;
     font-size: 1.15rem;
     font-weight: 700;
-    text-align: right; /* [cite: 82] */
+    text-align: right;
 }
 .pos-input:disabled {
     opacity: 0.5;
@@ -1478,26 +1731,26 @@ export default {
 
 .discount-row {
     display: flex;
-    gap: 8px; /* [cite: 83] */
+    gap: 8px;
 }
 .discount-row .pos-input {
     flex: 1;
 }
 .btn-apply {
     padding: 10px 16px;
-    background: #eff6ff; /* [cite: 84] Template Edit Button Style */
+    background: #eff6ff;
     border: 1px solid #bfdbfe;
     color: #1d4ed8;
     border-radius: 10px;
     font-size: 0.82rem;
-    font-family: "Inter", sans-serif; /* [cite: 85] */
+    font-family: "Inter", sans-serif;
     font-weight: 600;
     cursor: pointer;
     white-space: nowrap;
     transition: all 0.15s;
 }
 .btn-apply:hover:not(:disabled) {
-    background: #dbeafe; /* [cite: 86] */
+    background: #dbeafe;
 }
 .btn-apply:disabled {
     opacity: 0.4;
@@ -1505,12 +1758,12 @@ export default {
 }
 .btn-remove-discount {
     padding: 10px 14px;
-    background: #fee2e2; /* [cite: 87] */
+    background: #fee2e2;
     border: 1px solid #fecaca;
     color: #dc2626;
     border-radius: 10px;
     font-size: 0.82rem;
-    cursor: pointer; /* [cite: 88] */
+    cursor: pointer;
 }
 .discount-error {
     font-size: 0.72rem;
@@ -1518,14 +1771,13 @@ export default {
 }
 .discount-ok {
     font-size: 0.72rem;
-    color: #16a34a; /* [cite: 89] */
+    color: #16a34a;
 }
 
-/* Total display */
 .total-display {
     background: #fafbff;
     border: 1.5px solid #e2eaf5;
-    border-radius: 14px; /* [cite: 90] */
+    border-radius: 14px;
     padding: 14px 18px;
     text-align: center;
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
@@ -1534,7 +1786,7 @@ export default {
     font-family: "DM Mono", monospace;
     font-size: 0.65rem;
     letter-spacing: 0.1em;
-    color: #0ea5e9; /* [cite: 91] */
+    color: #0ea5e9;
     font-weight: 700;
     margin-bottom: 4px;
     text-transform: uppercase;
@@ -1543,84 +1795,81 @@ export default {
     font-family: "Syne", sans-serif;
     font-size: 2.2rem;
     font-weight: 800;
-    color: #0f172a; /* [cite: 92] */
+    color: #0f172a;
     letter-spacing: -0.04em;
 }
 
-/* Denominations */
 .denom-grid {
     display: grid;
     grid-template-columns: repeat(4, 1fr);
-    gap: 6px; /* [cite: 93] */
+    gap: 6px;
 }
 .denom-btn {
     padding: 8px 0;
     background: #ffffff;
     border: 1.5px solid #e2eaf5;
-    color: #64748b; /* [cite: 94] */
+    color: #64748b;
     border-radius: 8px;
     font-size: 0.75rem;
     font-family: "DM Mono", monospace;
     cursor: pointer;
-    transition: all 0.15s; /* [cite: 95] */
+    transition: all 0.15s;
 }
 .denom-btn:hover {
     border-color: #7dd3fc;
-    color: #0284c7; /* [cite: 96] */
+    color: #0284c7;
     background: #f0f9ff;
 }
 .denom-btn--active {
     background: #0f172a;
     border-color: #0f172a;
-    color: #ffffff; /* [cite: 97] */
+    color: #fff;
 }
 
-/* Change display */
 .change-display {
     display: flex;
     justify-content: space-between;
     align-items: center;
     padding: 10px 16px;
     border-radius: 10px;
-    border: 1.5px solid transparent; /* [cite: 98] */
+    border: 1.5px solid transparent;
     transition: all 0.2s;
 }
 .change-display--ok {
     background: #f0fdf4;
-    border-color: #bbf7d0; /* [cite: 99] */
+    border-color: #bbf7d0;
 }
 .change-display--short {
     background: #fef2f2;
-    border-color: #fecaca; /* [cite: 100] */
+    border-color: #fecaca;
 }
 .change-display__label {
     font-family: "DM Mono", monospace;
     font-size: 0.65rem;
     letter-spacing: 0.12em;
-    color: #64748b; /* [cite: 101] */
+    color: #64748b;
     text-transform: uppercase;
 }
 .change-display__amount {
     font-family: "DM Mono", monospace;
     font-size: 1.1rem;
     font-weight: 700;
-    color: #0f172a; /* [cite: 102] */
+    color: #0f172a;
 }
 .change-display--ok .change-display__amount {
     color: #16a34a;
 }
 .change-display--short .change-display__amount {
-    color: #dc2626; /* [cite: 103] */
+    color: #dc2626;
 }
 
-/* Charge button */
 .btn-charge {
     width: 100%;
     padding: 16px;
     border-radius: 12px;
     border: none;
     font-family: "Inter", sans-serif;
-    font-size: 0.85rem; /* [cite: 104] */
+    font-size: 0.85rem;
     font-weight: 700;
     letter-spacing: 0.04em;
     cursor: pointer;
@@ -1628,16 +1877,16 @@ export default {
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 8px; /* [cite: 105] */
+    gap: 8px;
 }
 .btn-charge--ready {
-    background: #0f172a; /* [cite: 106] Template Primary Button */
+    background: #0f172a;
     color: #fff;
     box-shadow: 0 4px 12px rgba(15, 23, 42, 0.15);
 }
 .btn-charge--ready:hover {
     background: #1e293b;
-    transform: translateY(-1px); /* [cite: 107] */
+    transform: translateY(-1px);
 }
 .btn-charge--ready:active {
     transform: translateY(0);
@@ -1645,48 +1894,47 @@ export default {
 .btn-charge--disabled {
     background: #f1f5f9;
     color: #94a3b8;
-    cursor: not-allowed; /* [cite: 108] */
+    cursor: not-allowed;
     border: 1px solid #e2eaf5;
 }
 .charge-spinner {
     width: 16px;
     height: 16px;
-    border: 2px solid rgba(255, 255, 255, 0.3); /* [cite: 109] */
+    border: 2px solid rgba(255, 255, 255, 0.3);
     border-top-color: #fff;
     border-radius: 50%;
-    animation: spin 0.7s linear infinite; /* [cite: 110] */
+    animation: spin 0.7s linear infinite;
 }
 @keyframes spin {
     to {
         transform: rotate(360deg);
-    } /* [cite: 111] */
+    }
 }
 
-/* Session info */
 .session-info {
     display: flex;
     flex-direction: column;
     gap: 6px;
-    margin-top: 4px; /* [cite: 112] */
+    margin-top: 4px;
 }
 .session-info__row {
     display: flex;
     justify-content: space-between;
     align-items: center;
     font-size: 0.7rem;
-    color: #94a3b8; /* [cite: 113] */
+    color: #94a3b8;
 }
 .session-info__row code {
     font-family: "DM Mono", monospace;
     font-size: 0.62rem;
-    color: #64748b; /* [cite: 114] */
+    color: #64748b;
 }
 
 /* ── RECEIPT MODAL ── */
 .modal-backdrop {
     position: fixed;
     inset: 0;
-    background: rgba(15, 23, 42, 0.6); /* [cite: 115] Darker Slate */
+    background: rgba(15, 23, 42, 0.6);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1696,19 +1944,19 @@ export default {
 .receipt-modal {
     display: flex;
     flex-direction: column;
-    align-items: center; /* [cite: 116] */
+    align-items: center;
     gap: 16px;
     max-height: 92vh;
     overflow-y: auto;
     padding: 8px;
 }
 .receipt-paper {
-    background: #fffef5; /* [cite: 117] Template Receipt Color */
+    background: #fffef5;
     width: 320px;
     box-shadow:
         0 20px 60px rgba(0, 0, 0, 0.15),
         4px 0 0 #f5f0dc,
-        -4px 0 0 #f5f0dc; /* [cite: 118] Updated Side Shadows */
+        -4px 0 0 #f5f0dc;
     border-radius: 2px;
 }
 .receipt-teeth--top {
@@ -1718,7 +1966,7 @@ export default {
             transparent 7px,
             #fffef5 8px
         )
-        repeat-x; /* [cite: 119] */
+        repeat-x;
     background-size: 12px 10px;
     margin-bottom: -2px;
 }
@@ -1729,13 +1977,13 @@ export default {
             transparent 7px,
             #fffef5 8px
         )
-        repeat-x; /* [cite: 120, 121] */
+        repeat-x;
     background-size: 12px 10px;
     margin-top: 2px;
 }
 .receipt-body {
     padding: 4px 28px 8px;
-    font-family: "DM Mono", monospace; /* [cite: 122] */
+    font-family: "DM Mono", monospace;
     color: #1a1a1a;
 }
 .receipt-store {
@@ -1743,15 +1991,14 @@ export default {
     font-weight: 700;
     text-align: center;
     letter-spacing: 0.12em;
-    margin-bottom: 2px; /* [cite: 123] */
-    color: #1a1a1a;
+    margin-bottom: 2px;
 }
 .receipt-tagline {
     font-size: 0.68rem;
     text-align: center;
     color: #888;
     letter-spacing: 0.08em;
-    margin-bottom: 4px; /* [cite: 124] */
+    margin-bottom: 4px;
 }
 .receipt-date {
     font-size: 0.65rem;
@@ -1761,14 +2008,14 @@ export default {
 .receipt-tx {
     font-size: 0.65rem;
     color: #aaa;
-    text-align: center; /* [cite: 125] */
+    text-align: center;
     margin-bottom: 6px;
 }
 .receipt-rule {
     font-size: 0.65rem;
     color: #ccc;
     text-align: center;
-    margin: 4px 0; /* [cite: 126] */
+    margin: 4px 0;
     user-select: none;
 }
 .receipt-cols {
@@ -1779,11 +2026,11 @@ export default {
     color: #888;
     letter-spacing: 0.1em;
     text-transform: uppercase;
-    padding: 2px 0; /* [cite: 127] */
+    padding: 2px 0;
 }
 .receipt-item {
     padding: 5px 0;
-    border-bottom: 1px dashed #eee; /* [cite: 128] */
+    border-bottom: 1px dashed #eee;
 }
 .receipt-item__main {
     display: flex;
@@ -1793,7 +2040,7 @@ export default {
 .receipt-item__name {
     flex: 1;
     font-size: 0.78rem;
-    overflow: hidden; /* [cite: 129] */
+    overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
@@ -1801,7 +2048,7 @@ export default {
     font-size: 0.65rem;
     color: #888;
     min-width: 20px;
-    text-align: center; /* [cite: 130] */
+    text-align: center;
 }
 .receipt-item__price {
     font-size: 0.78rem;
@@ -1811,8 +2058,7 @@ export default {
 }
 .receipt-item__sku {
     font-size: 0.6rem;
-    color: #aaa; /* [cite: 131] */
-    padding-left: 0;
+    color: #aaa;
     margin-top: 1px;
 }
 .receipt-summary-row {
@@ -1820,12 +2066,12 @@ export default {
     justify-content: space-between;
     font-size: 0.72rem;
     color: #555;
-    padding: 2px 0; /* [cite: 132] */
+    padding: 2px 0;
 }
 .receipt-grand {
     display: flex;
     justify-content: space-between;
-    font-size: 1.05rem; /* [cite: 133] */
+    font-size: 1.05rem;
     font-weight: 800;
     padding: 3px 0;
     color: #0f172a;
@@ -1838,56 +2084,55 @@ export default {
     font-size: 0.68rem;
     color: #888;
     letter-spacing: 0.15em;
-    margin: 6px 0 2px; /* [cite: 134] */
+    margin: 6px 0 2px;
 }
 .receipt-session {
     text-align: center;
     font-size: 0.55rem;
     color: #bbb;
-    margin-bottom: 4px; /* [cite: 135] */
+    margin-bottom: 4px;
 }
-
 .receipt-actions {
     display: flex;
     gap: 10px;
 }
 .btn-save-receipt {
     padding: 10px 20px;
-    background: #ffffff; /* [cite: 136] Template Reset Style */
+    background: #fff;
     border: 1.5px solid #e2eaf5;
     color: #64748b;
     border-radius: 10px;
     font-family: "Inter", sans-serif;
-    font-size: 0.82rem; /* [cite: 137] */
+    font-size: 0.82rem;
     font-weight: 600;
     cursor: pointer;
     transition: all 0.15s;
 }
 .btn-save-receipt:hover {
     background: #f1f5f9;
-    border-color: #cbd5e1; /* [cite: 138] */
+    border-color: #cbd5e1;
 }
 .btn-new-tx {
     padding: 10px 20px;
     background: #0f172a;
     border: none;
-    color: #ffffff; /* [cite: 139] */
+    color: #fff;
     border-radius: 10px;
     font-family: "Inter", sans-serif;
     font-size: 0.82rem;
     font-weight: 700;
     cursor: pointer;
-    transition: all 0.15s; /* [cite: 140] */
+    transition: all 0.15s;
 }
 .btn-new-tx:hover {
-    background: #1e293b; /* [cite: 141] */
+    background: #1e293b;
 }
 
 /* ── HISTORY DRAWER ── */
 .drawer-backdrop {
     position: fixed;
     inset: 0;
-    background: rgba(15, 23, 42, 0.4); /* [cite: 142] */
+    background: rgba(15, 23, 42, 0.4);
     z-index: 150;
     backdrop-filter: blur(2px);
 }
@@ -1897,12 +2142,12 @@ export default {
     right: 0;
     bottom: 0;
     width: 380px;
-    background: #ffffff; /* [cite: 143] Template Drawer BG */
+    background: #fff;
     border-left: 1.5px solid #e2eaf5;
     z-index: 160;
     display: flex;
     flex-direction: column;
-    overflow: hidden; /* [cite: 144] */
+    overflow: hidden;
     box-shadow: -4px 0 20px rgba(0, 0, 0, 0.05);
 }
 .drawer-enter-active,
@@ -1911,22 +2156,21 @@ export default {
 }
 .drawer-enter-from,
 .drawer-leave-to {
-    transform: translateX(100%); /* [cite: 145] */
+    transform: translateX(100%);
 }
 .drawer-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
     padding: 18px 22px;
-    border-bottom: 1px solid #f1f5f9; /* [cite: 146] */
+    border-bottom: 1px solid #f1f5f9;
     flex-shrink: 0;
     background: #fafbff;
 }
 .drawer-title {
-    font-family: "Syne", sans-serif; /* [cite: 147] */
+    font-family: "Syne", sans-serif;
     font-size: 0.85rem;
     font-weight: 700;
-    letter-spacing: 0.02em;
     color: #0f172a;
 }
 .drawer-close {
@@ -1934,7 +2178,7 @@ export default {
     border: none;
     color: #64748b;
     cursor: pointer;
-    font-size: 1rem; /* [cite: 148] */
+    font-size: 1rem;
     padding: 4px 10px;
     border-radius: 8px;
 }
@@ -1945,23 +2189,23 @@ export default {
 .drawer-body {
     flex: 1;
     overflow-y: auto;
-    padding: 12px 0; /* [cite: 149] */
+    padding: 12px 0;
 }
 .drawer-loading,
 .drawer-empty {
     padding: 32px 22px;
     font-size: 0.82rem;
     color: #94a3b8;
-    text-align: center; /* [cite: 150] */
+    text-align: center;
 }
 .tx-row {
     padding: 12px 22px;
     border-bottom: 1px solid #f1f5f9;
     transition: background 0.12s;
-    cursor: default; /* [cite: 151] */
+    cursor: default;
 }
 .tx-row:hover {
-    background: #f8faff; /* [cite: 152] */
+    background: #f8faff;
 }
 .tx-row__top {
     display: flex;
@@ -1971,13 +2215,13 @@ export default {
 .tx-row__id {
     font-family: "DM Mono", monospace;
     font-size: 0.72rem;
-    color: #1d4ed8; /* [cite: 153] Template Blue */
+    color: #1d4ed8;
 }
 .tx-row__total {
     font-family: "DM Mono", monospace;
     font-size: 0.82rem;
     font-weight: 700;
-    color: #0f172a; /* [cite: 154] */
+    color: #0f172a;
 }
 .tx-row__meta {
     font-size: 0.7rem;
@@ -1988,15 +2232,15 @@ export default {
 @media (max-width: 900px) {
     .pos-body {
         grid-template-columns: 1fr;
-        grid-template-rows: 1fr auto; /* [cite: 155] */
+        grid-template-rows: 1fr auto;
     }
     .cart-panel {
         border-right: none;
-        border-bottom: 1.5px solid #e2eaf5; /* [cite: 156] */
+        border-bottom: 1.5px solid #e2eaf5;
         max-height: 55vh;
     }
     .checkout-panel {
-        max-height: 45vh; /* [cite: 157] */
+        max-height: 45vh;
     }
 }
 </style>
